@@ -1,0 +1,362 @@
+# screentone
+
+A desktop manga/manhwa reader for **Linux and Windows** that runs
+**Paperback 0.8 extensions**, so you can use existing extension repos instead
+of maintaining a separate ecosystem of sources.
+
+screentone ships with **no sources and no repos**. Users add the extension
+repo URLs they want, the same way they would in Paperback.
+
+## Goals
+
+- Run unmodified Paperback **0.8** extensions (`@paperback/types` 0.8.x), both
+  content sources and trackers (AniList, MyAnimeList, …)
+- A fast, smooth reader for both paged manga and long-strip manhwa
+- A local library with read progress, update checks and downloads
+- First-class support for both Linux and Windows
+
+## Non-goals (for now)
+
+- Paperback 0.9+ extensions. That API (`@paperback/types` 1.0.0-alpha) is still
+  in alpha. The design keeps room for it (see [Compatibility layers](#compatibility-layers)).
+- Paperback 0.6/0.7 extensions (`paperback-extensions-common` 5.x). That's an
+  older, different API.
+- macOS. Tauri supports it, so it may come later, but it isn't tested.
+- Bundling, recommending or hosting any sources or repos
+
+## Architecture
+
+```
+┌──────────────── Frontend (Svelte 5 in a Tauri webview) ────────────────┐
+│   Library · Browse/Search · Manga page · Reader · Repos · Settings     │
+└──────────────▲────────────────────────────────────┬────────────────────┘
+      commands │ (Tauri IPC)                        │ images via custom protocol
+┌──────────────┴────────────────────────────────────▼────────────────────┐
+│                         Rust backend (Tauri 2)                         │
+│                                                                        │
+│  Repo manager ──► Extension host ──► compat/v08 shim                   │
+│  (index, install,   (one rquickjs      (globals, factories,            │
+│   updates)           context/source)    request + state managers)      │
+│                                │                                       │
+│                                ▼                                       │
+│                         Network layer ◄──── Cloudflare flow            │
+│                     (reqwest, shared cookie   (webview window,         │
+│                      jar, rate limits, cache)  cookie hand-off)        │
+│                                                                        │
+│  Library DB (SQLite) · Image cache · Downloads · Tracker queue         │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### Repo manager
+- A user adds a repo URL. screentone fetches its index, lists the sources in
+  it, and installs the ones the user picks.
+- Checks installed sources for updates by comparing `version` (semver), and
+  keeps the bundles on disk.
+- 0.8 repo layout:
+  ```
+  <repo>/versioning.json            index: buildTime, builtWith, sources[]
+  <repo>/<id>/source.js             the bundle
+  <repo>/<id>/includes/icon.png     icon (the `icon` field is relative to includes/)
+  ```
+  Each `sources[]` entry has `id, name, author, desc, version, icon,
+  websiteBaseURL, contentRating, intents` plus optional `website` and `tags`
+  (badges). Some builds also ship `<id>/index.js`, an identical copy of
+  `source.js`.
+
+### Extension host
+- Each installed source runs in its **own QuickJS context** (`rquickjs`):
+  - It's isolated from other sources and from the system.
+  - It has **no** file system or direct network access. Everything goes through
+    the shim.
+- The host evaluates the bundle as a script. esbuild and browserify builds
+  both assign `this.Sources`, which holds the class `<id>` and its
+  `<id>Info` (`SourceInfo`). The host then creates an instance with
+  `new Sources[id]()`.
+- Bundles are about 700 KB each because they ship their own cheerio. Cache the
+  compiled bytecode and keep an eye on per-context memory.
+- The host provides the globals QuickJS lacks and the bundles need: `atob`/`btoa`
+  (needed at load time), `URL`, a minimal `Intl.NumberFormat`, `console`, and
+  `setTimeout`.
+- Calls into the source are async: JS promises are bridged to Rust futures.
+- Give each call a timeout, and a memory limit per context, so one broken
+  source can't hang the app or eat memory.
+
+### Compatibility layers
+All Paperback-specific behavior lives in `compat/v08`. The rest of the app
+only talks to version-neutral traits. There are two kinds of extension:
+content sources and trackers.
+
+```rust
+// Sketch, not a final API
+trait Source {
+    fn capabilities(&self) -> Capabilities; // from methods present, not just `intents`
+    async fn search(&self, query: SearchQuery, cursor: Option<Cursor>) -> Result<Page<MangaTile>>;
+    async fn manga_details(&self, id: &str) -> Result<Manga>;
+    async fn chapters(&self, manga_id: &str) -> Result<Vec<Chapter>>;
+    async fn pages(&self, manga_id: &str, chapter_id: &str) -> Result<Vec<PageRef>>;
+    async fn home_sections(&self, on_section: impl FnMut(HomeSection)) -> Result<()>; // streams
+    async fn view_more(&self, section_id: &str, cursor: Option<Cursor>) -> Result<Page<MangaTile>>;
+    async fn cloudflare_bypass_request(&self) -> Result<Option<Request>>;
+    async fn settings_form(&self) -> Result<Option<Form>>;
+    // ...
+}
+
+trait Tracker {
+    async fn search(&self, query: SearchQuery, cursor: Option<Cursor>) -> Result<Page<MangaTile>>;
+    async fn progress(&self, tracker_manga_id: &str) -> Result<Option<Progress>>;
+    async fn progress_form(&self, tracker_manga_id: &str) -> Result<Form>;
+    async fn sync(&self, queue: &mut dyn ReadActionQueue) -> Result<()>;
+    async fn settings_form(&self) -> Result<Option<Form>>;
+}
+```
+
+`Cursor` is the source's opaque `metadata` value (any JSON) and must
+round-trip exactly. `Form` is a handle to a tree of live JS callbacks (see Dynamic UI
+below), not plain data.
+
+Supporting Paperback 0.9 later means adding `compat/v09` alongside it, with no
+changes to the library, reader or UI.
+
+**The 0.8 surface** (confirmed in Step 0 against AsuraScans, MangaDemon,
+MangaKatana, Anilist and MyAnimeList):
+- **Factories live on a global `App` namespace:** `App.createRequest`,
+  `createRequestManager`, `createSourceStateManager`, `createSourceManga`,
+  `createMangaInfo`, `createPartialSourceManga`, `createChapter`,
+  `createChapterDetails`, `createPagedResults`, `createHomeSection`,
+  `createTag`, `createTagSection`, `createSearchField`, `createMangaProgress`,
+  the `createDUI*` form builders, plus less-used ones (`createCookie`,
+  `createRawData`, `createPBImage`, `createPBCanvas`, …) and the `compat`
+  aliases (`App.createSection`, `App.createButton`, …). They return plain,
+  mutable objects with defaults filled in.
+- **Request manager:** `{requestsPerSecond, requestTimeout (ms), interceptor}`.
+  The interceptor has async `interceptRequest`/`interceptResponse`.
+  `getDefaultUserAgent()` and `schedule(request, retries)` complete the API.
+  `schedule` resolves for **any** HTTP status (sources check `status`
+  themselves) and rejects only on network errors, timeouts, or a throwing
+  interceptor. `data` in the response is always a string. Request `data` can be
+  a string or an object (send objects as JSON). Interceptors are re-entrant
+  (MAL refreshes its token from inside one), and sources call `schedule`
+  concurrently.
+- **State manager:** `store(key, value)` / `retrieve(key)` with JSON values
+  (`undefined` deletes), plus `keychain` with the same API for secrets (OS
+  keyring).
+- **Content source methods:** `getMangaDetails`, `getChapters`,
+  `getChapterDetails`, `getSearchResults(query, metadata)`, `getSearchTags`,
+  `getSearchFields`, `supportsTagExclusion`, `getHomePageSections(callback)`,
+  `getViewMoreItems`, `getMangaShareUrl`, `getCloudflareBypassRequestAsync`,
+  `getSourceMenu`. There is **no** `filterUpdatedManga` in 0.8, so update checks
+  re-fetch chapter lists and diff them.
+- **Tracker methods:** `getSearchResults`, `getMangaDetails`,
+  `getMangaProgress`, `getMangaProgressManagementForm`,
+  `processChapterReadActionQueue(queue)`, `getSourceMenu`.
+- **Dynamic UI:** forms and sections whose rows (label, header, button,
+  navigation button, select, stepper, switch, input field, OAuth button) carry
+  JS callbacks (`rows()`, binding `get`/`set`, `onSubmit`, `onTap`,
+  `labelResolver`). The host keeps them in a handle registry and calls back
+  into JS. Row `value` may be a binding *or* a plain value, and select values are
+  always arrays.
+- **OAuth button:** PKCE (`responseType.type = 'pkce'`) and implicit
+  (`'token'`) flows. Client IDs are registered with `paperback://…` redirect
+  URIs, so the host opens the authorize URL in a webview, intercepts navigation
+  to `paperback://`, finishes the exchange, and calls `successHandler`.
+- **HTML parsing:** confirmed that content sources bundle their own cheerio.
+  The host provides no parsing API.
+
+### Network layer
+- One `reqwest` client with **rustls**, which avoids OpenSSL on Windows.
+- A cookie jar shared by all sources (`reqwest_cookie_store`), saved to disk.
+- Per-request-manager rate limiting that honors each `requestsPerSecond`
+  (one source can have several managers). Requests over the limit are queued,
+  not rejected.
+- Header names are lowercase in sources, so merge them case-insensitively.
+- An HTTP cache for covers and metadata, plus a separate image cache for pages.
+
+### Cloudflare flow
+This is needed from the start, not as hardening: AsuraScans' detail and chapter
+pages already return `403` with `cf-mitigated: challenge` to plain HTTP clients.
+
+1. A request comes back with a Cloudflare challenge (403/503, a
+   `cf-mitigated: challenge` header, or challenge markers in the body). Sources
+   usually turn this into a thrown "CLOUDFLARE BYPASS ERROR".
+2. Open a Tauri webview window on the request returned by the source's
+   `getCloudflareBypassRequestAsync()`. Check for that method; the
+   `CLOUDFLARE_BYPASS_REQUIRED` intent bit isn't reliable.
+3. The user or the page passes the challenge, and the window closes.
+4. Copy the cookies (`cf_clearance` and others) into the shared jar.
+5. Send later requests with the **same user agent as the webview**, or the
+   cookies are rejected.
+
+**Known risks:**
+- Getting cookies out of the webview works differently on WebKitGTK and
+  WebView2. Tauri 2 has `Webview::cookies()` / `cookies_for_url()` (they include
+  HttpOnly cookies), but there's a report of `cookies()` hanging on Windows when
+  called synchronously. Call it async, and verify WebKitGTK.
+- Cloudflare may still block non-browser requests because the TLS connection
+  doesn't look like a browser's, even with valid cookies. If that happens, the
+  fallback is sending that source's requests through a hidden webview.
+- Test both of these early, on both platforms.
+
+### Image pipeline
+Images are where performance is won or lost:
+- Serve pages to the frontend through a **custom protocol**
+  (`screentone://page/<source>/<chapter>/<n>`), never as base64 over IPC.
+- Rust fetches the image **through the source's `interceptRequest`**, so it
+  gets the source's user agent, referer, etc. (the AsuraScans CDN returns 403
+  without a browser UA). It then caches it and streams it back.
+- Detect the image type from its magic bytes. Some hosts send
+  `application/octet-stream` (MangaKatana).
+- Images often come from hosts other than the source's site, so key cookies
+  and limits on the request host.
+- In long-strip mode, only render the pages near the viewport. Preload ahead,
+  drop pages far behind, and use `decoding="async"` on images.
+
+### Storage
+- **SQLite** (`sqlx` or `rusqlite`) for the library, chapters, read progress,
+  installed repos and sources, source settings (the 0.8 state manager),
+  tracker links (library title → tracker id) and the pending tracker
+  read-action queue.
+- Secrets from the state manager's `keychain` (OAuth tokens) go in the OS
+  keyring (`keyring` crate: Secret Service / Windows Credential Manager), not
+  SQLite.
+- Use Tauri's path API or the `directories` crate for every location. Never
+  hardcode paths.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| App shell | Tauri 2 |
+| Frontend | Svelte 5 + TypeScript (Vite) |
+| JS engine | `rquickjs` |
+| Async | `tokio` |
+| HTTP | `reqwest` (rustls) + `reqwest_cookie_store` |
+| Database | `sqlx` (SQLite) or `rusqlite` |
+| Secrets | `keyring` |
+| Serialization | `serde`, `serde_json` |
+| Errors | `thiserror` (libraries), `anyhow` (CLI/app) |
+| Logging | `tracing` |
+| CLI | `clap` |
+
+## Repository layout
+
+```
+screentone/
+├── Cargo.toml              # workspace
+├── crates/
+│   ├── core/               # extension host, compat/v08, net, library, cache
+│   │   └── src/
+│   │       ├── runtime/    # rquickjs host, promise bridging, limits
+│   │       ├── compat/
+│   │       │   └── v08/    # Paperback 0.8 shim
+│   │       ├── source.rs   # version-neutral Source trait + models
+│   │       ├── repo/       # repo index, install, updates
+│   │       ├── net/        # client, cookies, rate limits
+│   │       └── library/    # SQLite models + queries
+│   └── cli/                # screentone-cli: test harness
+├── src-tauri/              # Tauri app (commands, custom protocol, windows)
+└── ui/                     # Svelte frontend
+```
+
+## Cross-platform notes
+
+- **Webviews differ:** WebKitGTK on Linux, WebView2 on Windows. Rendering
+  performance and Cloudflare behavior will differ, so test the reader and the
+  Cloudflare flow on both.
+- **CI from the first commit:** a GitHub Actions matrix (`ubuntu-latest` +
+  `windows-latest`) running `cargo build`, `cargo test` and `cargo clippy`.
+  Add `tauri-action` later for AppImage, deb and MSI/NSIS builds.
+- **Windows testing:** cross-compiling Tauri for Windows from Linux isn't
+  reliable. Use CI builds and a Windows VM.
+- **Download file names:** strip `< > : " / \ | ? *`, avoid reserved names
+  (`CON`, `NUL`, `COM1`…), drop trailing dots and spaces, and keep paths
+  under 260 characters.
+- **Build dependency:** `rquickjs` compiles QuickJS (C). That works with the
+  MSVC toolchain on Windows and gcc/clang on Linux. Document it in the build
+  instructions.
+
+## Roadmap
+
+### Step 0: investigate (no app code) ✅
+- [x] Pick 2–3 sources you use from a 0.8 repo you already have
+  (AsuraScans, MangaDemon, MangaKatana + the Anilist and MyAnimeList trackers)
+- [x] Fetch the repo's `versioning.json` and write down its structure
+- [x] Download each `source.js` and read through it
+- [x] List every global, factory, request-manager feature and source method
+      they use. This list is the shim's to-do list.
+- [x] Confirm the sources bundle their own cheerio
+- [x] Note which sources sit behind Cloudflare (AsuraScans actively challenges)
+- [x] Skim the `@paperback/types` 0.8.x type definitions for the full API
+- [x] Look at prior art: other Paperback-compatible runtimes, Suwayomi's
+      extension handling, and Paperback's own toolchain
+
+### Milestone 0: CLI harness (pure Rust, no Tauri)
+- [ ] Workspace + CI matrix (Linux + Windows)
+- [ ] Cloudflare spike on both OSes: pass the AsuraScans challenge in a
+      webview, pull `cf_clearance` out, and replay it from reqwest with the
+      webview's UA. The result decides whether the hidden-webview fallback is
+      needed. Capture recorded fixtures for AsuraScans while doing this.
+- [ ] Load `source.js` into rquickjs (both esbuild and browserify bundle
+      shapes) with the v08 shim
+- [ ] JS environment: `atob`/`btoa`, `URL`, minimal `Intl.NumberFormat`,
+      `console` → `tracing`, `setTimeout`
+- [ ] All `App.*` factories, including the unused ones and `compat` aliases
+- [ ] `screentone-cli search <source> "<query>"`
+- [ ] `screentone-cli home|details|chapters|pages` working end to end
+- [ ] Rate limiting (queued), re-entrant async interceptors, concurrent `schedule`
+- [ ] State manager (in-memory for the CLI)
+- [ ] Integration tests against saved (recorded) responses, so CI doesn't
+      depend on live sites
+
+### Milestone 1: reader MVP
+- [ ] Tauri 2 + Svelte shell
+- [ ] Custom protocol image serving + cache (image requests through the JS
+      interceptor; content type sniffed from bytes)
+- [ ] Long-strip reader (windowed rendering, preloading)
+- [ ] Paged reader (left-to-right / right-to-left, single page / two-page spread)
+- [ ] Browse (streamed home sections, view more) and search UI (tags, search
+      fields, opaque cursors)
+- [ ] Cloudflare flow wired into the UI (from the Milestone 0 spike)
+
+### Milestone 2: library + trackers
+- [ ] Add repo by URL, install/update/remove sources
+- [ ] Library with read progress and "continue reading"
+- [ ] Update checks for new chapters (re-fetch `getChapters` and diff; 0.8 has
+      no `filterUpdatedManga`)
+- [ ] State manager saved in SQLite; `keychain` in the OS keyring
+- [ ] Dynamic UI: handle registry and a Svelte renderer for DUI forms
+      (source menus, settings, tracker progress forms)
+- [ ] OAuth button: webview login with `paperback://` redirect interception;
+      PKCE and implicit flows
+- [ ] Tracker support: link library titles to tracker ids, persisted
+      read-action queue, `processChapterReadActionQueue` on a schedule
+
+### Milestone 3: hardening
+- [ ] Cloudflare flow tested on both platforms, plus the hidden-webview
+      fallback if the spike showed it's needed
+- [ ] Downloads (safe file names, resume)
+- [ ] Per-call timeouts and context memory limits; error reporting in the UI
+- [ ] Bytecode caching for the ~700 KB bundles
+
+### Later
+- [ ] Release builds via `tauri-action` (AppImage, deb, AUR, MSI/NSIS, winget)
+- [ ] `compat/v09` once Paperback 0.9 is officially released
+- [ ] macOS
+
+## Legal
+
+screentone is a reader and extension runtime only. It contains, bundles and
+recommends no sources or content. Users are responsible for the extensions
+and repos they add.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
+dual licensed as above, without any additional terms or conditions.
