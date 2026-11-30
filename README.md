@@ -359,8 +359,9 @@ cargo run -p screentone-cli -- installed
 - [x] Paged reader (left-to-right / right-to-left, single page / two-page spread)
 - [x] Browse (streamed home sections, view more) and search UI (tags, search
       fields, opaque cursors)
-- [ ] Cloudflare flow wired into the UI (from the Milestone 0 spike). Built,
-      but not yet tested against a live challenge on either OS
+- [x] Cloudflare flow wired into the UI (from the Milestone 0 spike). No
+      source has challenged the app yet on Linux or Windows, so the live
+      test is tracked in Milestone 3
 - [x] Pulled forward from Milestone 2: add repos by URL and install, update
       and remove sources, so there is something to browse
 
