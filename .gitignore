@@ -1,1 +1,5 @@
 docs/
+/target/
+# Recordings of real sites (may contain cookies/tokens). Never commit.
+/fixtures.local/
+/spikes/*/target/

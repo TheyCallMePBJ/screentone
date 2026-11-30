@@ -172,8 +172,13 @@ MangaKatana, Anilist and MyAnimeList):
 - An HTTP cache for covers and metadata, plus a separate image cache for pages.
 
 ### Cloudflare flow
-This is needed from the start, not as hardening: AsuraScans' detail and chapter
-pages already return `403` with `cf-mitigated: challenge` to plain HTTP clients.
+AsuraScans' detail and chapter pages return `403` with `cf-mitigated:
+challenge` to plain HTTP clients. The Milestone 0 spike found that this rule
+keys on request headers: a GET with `Accept: */*` is challenged even with a
+valid `cf_clearance`, and a browser-style `Accept` gets `200` with no
+cookie at all. The network layer therefore adds browser-like `Accept` (GET
+only) and `Accept-Language` headers when an extension doesn't set them. The
+webview flow below is still needed for real interactive challenges.
 
 1. A request comes back with a Cloudflare challenge (403/503, a
    `cf-mitigated: challenge` header, or challenge markers in the body). Sources
@@ -190,7 +195,10 @@ pages already return `403` with `cf-mitigated: challenge` to plain HTTP clients.
 - Getting cookies out of the webview works differently on WebKitGTK and
   WebView2. Tauri 2 has `Webview::cookies()` / `cookies_for_url()` (they include
   HttpOnly cookies), but there's a report of `cookies()` hanging on Windows when
-  called synchronously. Call it async, and verify WebKitGTK.
+  called synchronously. Call it async. On WebKitGTK, the spike
+  (`spikes/cloudflare`, wry 0.55 / tao 0.35, the versions Tauri 2.11 uses)
+  reads the HttpOnly `cf_clearance` with `cookies_for_url()` from the event
+  loop without hanging. Windows is still to be verified.
 - Cloudflare may still block non-browser requests because the TLS connection
   doesn't look like a browser's, even with valid cookies. If that happens, the
   fallback is sending that source's requests through a hidden webview.
@@ -274,6 +282,23 @@ screentone/
   MSVC toolchain on Windows and gcc/clang on Linux. Document it in the build
   instructions.
 
+## Development
+
+```sh
+cargo test --workspace        # synthetic extensions + recorded fixtures, no network
+cargo run -p screentone-cli -- --repo <repo-url> -s <SourceId> search "query"
+```
+
+- `crates/core/tests/extensions/` contains hand-written test extensions in
+  both bundle shapes (esbuild and browserify). `crates/core/tests/fixtures/`
+  contains their recorded responses. CI runs only these.
+- To debug a real source, record a session with
+  `screentone-cli --record fixtures.local/<name>.json …` and replay it with
+  `--replay`. `fixtures.local/` is gitignored because recordings can contain
+  cookies and tokens.
+- `SCREENTONE_LOG=debug` turns on tracing. Extension `console.*` output
+  goes to the `extension` target.
+
 ## Roadmap
 
 ### Step 0: investigate (no app code) ✅
@@ -290,21 +315,21 @@ screentone/
       extension handling, and Paperback's own toolchain
 
 ### Milestone 0: CLI harness (pure Rust, no Tauri)
-- [ ] Workspace + CI matrix (Linux + Windows)
-- [ ] Cloudflare spike on both OSes: pass the AsuraScans challenge in a
+- [x] Workspace + CI matrix (Linux + Windows)
+- [ ] Cloudflare spike on both OSes (Linux done; Windows pending): pass the AsuraScans challenge in a
       webview, pull `cf_clearance` out, and replay it from reqwest with the
       webview's UA. The result decides whether the hidden-webview fallback is
       needed. Capture recorded fixtures for AsuraScans while doing this.
-- [ ] Load `source.js` into rquickjs (both esbuild and browserify bundle
+- [x] Load `source.js` into rquickjs (both esbuild and browserify bundle
       shapes) with the v08 shim
-- [ ] JS environment: `atob`/`btoa`, `URL`, minimal `Intl.NumberFormat`,
+- [x] JS environment: `atob`/`btoa`, `URL`, minimal `Intl.NumberFormat`,
       `console` → `tracing`, `setTimeout`
-- [ ] All `App.*` factories, including the unused ones and `compat` aliases
-- [ ] `screentone-cli search <source> "<query>"`
-- [ ] `screentone-cli home|details|chapters|pages` working end to end
-- [ ] Rate limiting (queued), re-entrant async interceptors, concurrent `schedule`
-- [ ] State manager (in-memory for the CLI)
-- [ ] Integration tests against saved (recorded) responses, so CI doesn't
+- [x] All `App.*` factories, including the unused ones and `compat` aliases
+- [x] `screentone-cli search <source> "<query>"`
+- [x] `screentone-cli home|details|chapters|pages` working end to end
+- [x] Rate limiting (queued), re-entrant async interceptors, concurrent `schedule`
+- [x] State manager (in-memory for the CLI)
+- [x] Integration tests against saved (recorded) responses, so CI doesn't
       depend on live sites
 
 ### Milestone 1: reader MVP

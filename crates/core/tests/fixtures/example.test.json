@@ -1,0 +1,184 @@
+{
+  "entries": [
+    {
+      "method": "GET",
+      "url": "https://example.test/api/manga/m1",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"title\": \"One\", \"alt\": [\"Uno\", \"Ichi\"], \"cover\": \"/covers/m1.jpg\", \"status\": \"Ongoing\", \"author\": \"Author A\", \"desc\": \"A test manga\", \"views\": 765123, \"bigId\": \"9007199254740993\", \"adult\": false, \"rating\": 4.5, \"genres\": [\"action\", \"drama\"]}"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/manga/m1/chapters",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "[{\"id\": 2, \"name\": \"Chapter 2.5\", \"num\": 2.5, \"date\": \"2026-11-01T00:00:00Z\"}, {\"id\": 1, \"name\": \"Chapter 1\", \"num\": 1, \"date\": \"not a date\"}]"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/read/m1/2",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/html; charset=utf-8"
+        ]
+      ],
+      "body": "<html><script>var pages=['https://cdn.example.test/m1/2/1.jpg','https://cdn.example.test/m1/2/2.jpg',]</script></html>"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/home",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"featured\": [{\"id\": \"m1\", \"title\": \"One\", \"cover\": \"https://cdn.example.test/c/m1.jpg\"}], \"latest\": [{\"id\": \"m2\", \"title\": \"Two\", \"cover\": \"https://cdn.example.test/c/m2.jpg\", \"sub\": \"Ch. 3\"}]}"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/latest?page=1",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"items\": [{\"id\": \"m2\", \"title\": \"Two\", \"cover\": \"c2\"}], \"hasMore\": true}"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/latest?page=2",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"items\": [{\"id\": \"m3\", \"title\": \"Three\", \"cover\": \"c3\"}], \"hasMore\": false}"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/genres",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "[{\"id\": \"action\", \"label\": \"Action\"}, {\"id\": \"drama\", \"label\": \"Drama\"}]"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/statuses",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "[{\"id\": \"ongoing\", \"label\": \"Ongoing\"}]"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/search?q=one&page=1",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"items\": [{\"id\": \"m1\", \"title\": \"One\", \"cover\": \"c1\", \"sub\": \"Ch. 2.5\"}], \"hasMore\": true}"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/search?q=one&page=2",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"items\": [{\"id\": \"m3\", \"title\": \"One More\", \"cover\": \"c3\"}], \"hasMore\": false}"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/search?q=one+piece&tag=action&tag=drama&min=5&page=1",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"items\": [{\"id\": \"op\", \"title\": \"One Piece\", \"cover\": \"c\"}], \"hasMore\": false}"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/search?q=missing&page=1",
+      "status": 404,
+      "headers": [
+        [
+          "content-type",
+          "text/plain"
+        ]
+      ],
+      "body": "not found"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/manga/blocked",
+      "status": 403,
+      "headers": [
+        [
+          "server",
+          "cloudflare"
+        ],
+        [
+          "cf-mitigated",
+          "challenge"
+        ],
+        [
+          "content-type",
+          "text/html; charset=UTF-8"
+        ]
+      ],
+      "body": "<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><script>window._cf_chl_opt={}</script></body></html>"
+    },
+    {
+      "method": "GET",
+      "url": "https://example.test/api/manga/throws",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ],
+        [
+          "x-test-throw",
+          "1"
+        ]
+      ],
+      "body": "{}"
+    }
+  ]
+}

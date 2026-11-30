@@ -1,0 +1,103 @@
+{
+  "entries": [
+    {
+      "method": "GET",
+      "url": "https://tracker.test/api/search?q=berserk",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"data\": [{\"id\": 1, \"title\": \"Berserk\", \"image\": \"i1\"}], \"next\": \"https://tracker.test/api/search?q=berserk&offset=1\"}"
+    },
+    {
+      "method": "GET",
+      "url": "https://tracker.test/api/search?q=berserk&offset=1",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"data\": [{\"id\": 2, \"title\": \"Berserk Max\", \"image\": \"i2\"}], \"next\": null}"
+    },
+    {
+      "method": "POST",
+      "url": "https://tracker.test/api/graphql",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "request_body": "{\"query\":\"query($id: Int) { Media(id: $id) { title } }\",\"variables\":{\"id\":30002}}",
+      "body": "{\"data\": {\"Media\": {\"title\": \"Berserk\", \"image\": \"i1\", \"status\": \"RELEASING\"}}}"
+    },
+    {
+      "method": "POST",
+      "url": "https://tracker.test/api/token",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "request_body": "grant_type=refresh_token&refresh_token=r1",
+      "body": "{\"access_token\": \"a2\", \"refresh_token\": \"r2\"}"
+    },
+    {
+      "method": "GET",
+      "url": "https://tracker.test/api/progress/5",
+      "status": 404,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"error\":\"not found\"}"
+    },
+    {
+      "method": "GET",
+      "url": "https://tracker.test/api/progress/6",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"chapter\": 12, \"status\": \"reading\"}"
+    },
+    {
+      "method": "PUT",
+      "url": "https://tracker.test/api/progress/6",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "request_body": "chapter=13&status=reading",
+      "body": "{}"
+    },
+    {
+      "method": "GET",
+      "url": "https://tracker.test/api/progress/7",
+      "status": 401,
+      "headers": [
+        [
+          "content-type",
+          "application/json"
+        ]
+      ],
+      "body": "{\"error\":\"unauthorized\"}"
+    }
+  ]
+}
