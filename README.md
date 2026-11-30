@@ -335,7 +335,7 @@ cargo run -p screentone-cli -- installed
 
 ### Milestone 0: CLI harness (pure Rust, no Tauri)
 - [x] Workspace + CI matrix (Linux + Windows)
-- [ ] Cloudflare spike on both OSes (Linux done; Windows pending): pass the AsuraScans challenge in a
+- [x] Cloudflare spike on both OSes: pass the AsuraScans challenge in a
       webview, pull `cf_clearance` out, and replay it from reqwest with the
       webview's UA. The result decides whether the hidden-webview fallback is
       needed. Capture recorded fixtures for AsuraScans while doing this.

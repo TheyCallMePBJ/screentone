@@ -11,3 +11,9 @@ rust-version = "1.92"
 
 [workspace.dependencies]
 screentone-core = { path = "crates/core" }
+
+# Dev builds (`npm run tauri dev`) optimise dependencies: QuickJS runs the
+# extensions' HTML parsing and is several times slower unoptimised. Our own
+# crates stay unoptimised so rebuilds stay quick.
+[profile.dev.package."*"]
+opt-level = 2
