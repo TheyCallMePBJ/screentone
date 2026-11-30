@@ -1,16 +1,20 @@
 <script lang="ts">
   import { route, href } from './lib/router.svelte';
   import Browse from './routes/Browse.svelte';
-  import Home from './routes/Home.svelte';
+  import Library from './routes/Library.svelte';
   import Manga from './routes/Manga.svelte';
   import Search from './routes/Search.svelte';
   import Section from './routes/Section.svelte';
+  import SourceList from './routes/SourceList.svelte';
   import Sources from './routes/Sources.svelte';
+  import Updates from './routes/Updates.svelte';
   import Reader from './routes/reader/Reader.svelte';
 
   let p = $derived(route.path);
   let reading = $derived(p[0] === 'read' && p.length === 4);
-  let tab = $derived(p[0] === 'sources' ? 'sources' : 'browse');
+  let tab = $derived(
+    p.length === 0 ? 'library' : p[0] === 'updates' || p[0] === 'sources' ? p[0] : p[0] === 'manga' ? null : 'browse',
+  );
 
   // Scroll back to the top when moving between pages (not within the reader).
   let main = $state<HTMLElement>();
@@ -35,7 +39,15 @@
           {/each}
         </svg>
       </a>
-      <a class="tab" class:active={tab === 'browse'} href={href([])}>
+      <a class="tab" class:active={tab === 'library'} href={href([])}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 5.2l3.8-1 3.7 14.6-3.8 1z" /></svg>
+        <span>Library</span>
+      </a>
+      <a class="tab" class:active={tab === 'updates'} href={href(['updates'])}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6a6 6 0 0 0-6 6v4l-2 2h16l-2-2v-4a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0" /></svg>
+        <span>Updates</span>
+      </a>
+      <a class="tab" class:active={tab === 'browse'} href={href(['browse'])}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v6h-7zM13 13h7v6h-7z" /></svg>
         <span>Browse</span>
       </a>
@@ -46,7 +58,11 @@
     </nav>
     <main bind:this={main}>
       {#if p.length === 0}
-        <Home />
+        <Library />
+      {:else if p[0] === 'updates' && p.length === 1}
+        <Updates />
+      {:else if p[0] === 'browse' && p.length === 1}
+        <SourceList />
       {:else if p[0] === 'sources'}
         <Sources />
       {:else if p[0] === 'browse' && p.length === 2}
@@ -60,7 +76,7 @@
       {:else}
         <div class="page">
           <h1>Not found</h1>
-          <p><a href={href([])}>Back to browsing</a></p>
+          <p><a href={href([])}>Back to the library</a></p>
         </div>
       {/if}
     </main>

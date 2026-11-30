@@ -7,6 +7,7 @@
   let {
     source,
     pages,
+    start = 0,
     direction,
     spread,
     fit,
@@ -18,6 +19,8 @@
   }: {
     source: string;
     pages: string[];
+    /** Page to open at (resuming). */
+    start?: number;
     direction: Direction;
     spread: Spread;
     fit: Fit;
@@ -41,7 +44,7 @@
   $effect(() => {
     void pages;
     sizes = {};
-    anchor = 0;
+    anchor = Math.min(start, pages.length - 1);
     atEnd = false;
   });
 

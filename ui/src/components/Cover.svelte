@@ -2,14 +2,32 @@
   import { imageUrl, type MangaTile } from '../lib/api';
   import { href } from '../lib/router.svelte';
 
-  let { source, tile, large = false }: { source: string; tile: MangaTile; large?: boolean } = $props();
+  let {
+    source,
+    tile,
+    large = false,
+    link,
+    badge = 0,
+    accent = false,
+  }: {
+    source: string;
+    tile: MangaTile;
+    large?: boolean;
+    /** Where the card leads; the manga page by default. */
+    link?: string;
+    /** A count in the corner (unread chapters); hidden when 0. */
+    badge?: number;
+    /** Highlights the badge (new chapters). */
+    accent?: boolean;
+  } = $props();
 
   let failed = $state(false);
   let src = $derived(imageUrl(source, tile.image));
 </script>
 
-<a class="cover" class:large href={href(['manga', source, tile.id])} title={tile.title}>
+<a class="cover" class:large href={link ?? href(['manga', source, tile.id])} title={tile.title}>
   <div class="art">
+    {#if badge > 0}<span class="count" class:accent>{badge}</span>{/if}
     {#if src && !failed}
       <img {src} alt="" loading="lazy" decoding="async" onerror={() => (failed = true)} />
     {:else}
@@ -29,6 +47,7 @@
     min-width: 0;
   }
   .art {
+    position: relative;
     aspect-ratio: 2 / 3;
     border-radius: 8px;
     overflow: hidden;
@@ -46,6 +65,23 @@
   }
   .cover:hover img {
     transform: scale(1.03);
+  }
+  .count {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 1;
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgb(0 0 0 / 0.72);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 650;
+    text-align: center;
+  }
+  .count.accent {
+    background: var(--accent);
   }
   .initial {
     font-size: 2.2rem;

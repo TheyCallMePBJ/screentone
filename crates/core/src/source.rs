@@ -212,3 +212,95 @@ pub trait Source: Send + Sync {
     fn cloudflare_bypass_request(&self)
     -> impl Future<Output = Result<Option<HttpRequest>>> + Send;
 }
+
+/// Sorts chapters into reading order (first to latest).
+///
+/// Paperback sorts by `sorting_index` when every chapter has one; otherwise
+/// by volume (only when every chapter has one, since many sources omit them)
+/// and number. Ties keep the source's order reversed, since sources list
+/// newest first. The sort key is a plain tuple, so the order is total.
+pub fn reading_order(chapters: Vec<Chapter>) -> Vec<Chapter> {
+    let all = |f: fn(&Chapter) -> bool| !chapters.is_empty() && chapters.iter().all(f);
+    let by_index = all(|c| c.sorting_index.is_some_and(f64::is_finite));
+    let by_volume = !by_index && all(|c| c.volume.is_some_and(|v| v.is_finite() && v > 0.0));
+    let finite = |x: f64| if x.is_finite() { x } else { -1.0 };
+    let mut keyed: Vec<((f64, f64, usize), Chapter)> = chapters
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let key = if by_index {
+                (0.0, c.sorting_index.unwrap_or(0.0), usize::MAX - i)
+            } else {
+                let volume = if by_volume {
+                    c.volume.unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                (volume, finite(c.number), usize::MAX - i)
+            };
+            (key, c)
+        })
+        .collect();
+    keyed.sort_by(|(a, _), (b, _)| {
+        a.0.total_cmp(&b.0)
+            .then(a.1.total_cmp(&b.1))
+            .then(a.2.cmp(&b.2))
+    });
+    keyed.into_iter().map(|(_, c)| c).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ch(id: &str, number: f64, volume: Option<f64>, sorting_index: Option<f64>) -> Chapter {
+        Chapter {
+            id: id.into(),
+            name: String::new(),
+            number,
+            volume,
+            group: None,
+            language: None,
+            published: None,
+            sorting_index,
+        }
+    }
+
+    fn ids(chapters: Vec<Chapter>) -> Vec<String> {
+        reading_order(chapters).into_iter().map(|c| c.id).collect()
+    }
+
+    #[test]
+    fn orders_by_number_then_reverses_ties() {
+        // Newest first, as sources list them; two uploads of chapter 2.
+        let list = vec![
+            ch("3", 3.0, None, None),
+            ch("2b", 2.0, None, None),
+            ch("2a", 2.0, None, None),
+            ch("1.5", 1.5, None, None),
+            ch("1", 1.0, None, None),
+        ];
+        assert_eq!(ids(list), ["1", "1.5", "2a", "2b", "3"]);
+    }
+
+    #[test]
+    fn volumes_only_when_every_chapter_has_one() {
+        let mixed = vec![
+            ch("v2c1", 1.0, Some(2.0), None),
+            ch("v1c9", 9.0, Some(1.0), None),
+            ch("x5", 5.0, None, None),
+        ];
+        assert_eq!(ids(mixed), ["v2c1", "x5", "v1c9"]);
+        let all = vec![
+            ch("v2c1", 1.0, Some(2.0), None),
+            ch("v1c9", 9.0, Some(1.0), None),
+        ];
+        assert_eq!(ids(all), ["v1c9", "v2c1"]);
+    }
+
+    #[test]
+    fn sorting_index_wins_when_everyone_has_one() {
+        let list = vec![ch("a", 1.0, None, Some(3.0)), ch("b", 2.0, None, Some(1.0))];
+        assert_eq!(ids(list), ["b", "a"]);
+    }
+}

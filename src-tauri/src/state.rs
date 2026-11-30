@@ -1,5 +1,5 @@
 //! Everything the app keeps for its lifetime: the network client, installed
-//! sources, loaded extension hosts, and the image cache.
+//! sources, loaded extension hosts, the library and the image cache.
 
 use std::{
     collections::HashMap,
@@ -10,10 +10,11 @@ use std::{
 use screentone_core::{
     compat::v08::{LoadOptions, V08Source},
     images::ImageCache,
+    library::{KeySource, Library},
     net::{HttpClient, LiveClient, LiveClientConfig},
     repo::SourceStore,
     runtime::HostConfig,
-    state::{MemoryStore, StateStore},
+    state::StateStore,
 };
 use tokio::sync::{OnceCell, Semaphore};
 
@@ -28,7 +29,10 @@ pub struct AppState {
     pub http: Arc<LiveClient>,
     pub store: SourceStore,
     pub images: ImageCache,
-    state: Arc<MemoryStore>,
+    /// Library, progress and extension state.
+    pub library: Arc<Library>,
+    /// Held while an update check runs.
+    pub update_lock: tokio::sync::Mutex<()>,
     /// Loaded sources. A cell per id, so a source loads once even if several
     /// commands ask for it at the same time.
     loaded: Mutex<HashMap<String, Arc<OnceCell<Arc<V08Source>>>>>,
@@ -46,6 +50,18 @@ impl AppState {
         let http = Arc::new(LiveClient::new(LiveClientConfig {
             cookie_file: Some(data_dir.join("cookies.json")),
         })?);
+        let library = Library::open(
+            &data_dir.join("library.db"),
+            &KeySource::Keyring {
+                fallback_file: data_dir.join("keychain.key"),
+            },
+        )?;
+        // Extension state used to live in a JSON file.
+        match library.import_state_file(&data_dir.join("state.json")) {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("imported {n} extension state values"),
+            Err(e) => tracing::warn!("couldn't import the old extension state: {e}"),
+        }
         let user_agents_file = data_dir.join("user_agents.json");
         let user_agents = std::fs::read_to_string(&user_agents_file)
             .ok()
@@ -55,7 +71,8 @@ impl AppState {
             http,
             store: SourceStore::open(data_dir.join("sources"))?,
             images: ImageCache::open(cache_dir.join("images"), IMAGE_CACHE_BYTES)?,
-            state: Arc::new(MemoryStore::with_file(data_dir.join("state.json"))?),
+            library: Arc::new(library),
+            update_lock: tokio::sync::Mutex::new(()),
             loaded: Mutex::default(),
             user_agents: Mutex::new(user_agents),
             user_agents_file,
@@ -81,7 +98,7 @@ impl AppState {
                     config.user_agent = ua.clone();
                 }
                 let http: Arc<dyn HttpClient> = self.http.clone();
-                let state: Arc<dyn StateStore> = self.state.clone();
+                let state: Arc<dyn StateStore> = self.library.clone();
                 let started = std::time::Instant::now();
                 let source = V08Source::load(
                     &bundle,

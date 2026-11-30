@@ -55,6 +55,20 @@ impl MemoryStore {
         })
     }
 
+    /// Every stored value: (source id, scope, key, JSON value).
+    pub fn entries(&self) -> Vec<(String, Scope, String, String)> {
+        let map = self.map.lock().unwrap();
+        let mut out = Vec::new();
+        for (source, scopes) in map.iter() {
+            for (scope, values) in scopes {
+                for (key, value) in values {
+                    out.push((source.clone(), *scope, key.clone(), value.clone()));
+                }
+            }
+        }
+        out
+    }
+
     fn persist(&self, map: &Map) {
         let Some(path) = &self.file else { return };
         if let Err(e) = write_atomic(path, &serde_json::to_string_pretty(map).unwrap_or_default()) {

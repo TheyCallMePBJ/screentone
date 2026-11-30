@@ -1,0 +1,72 @@
+//! Database schema, versioned with `PRAGMA user_version`.
+
+use rusqlite::Connection;
+
+/// Each entry upgrades the schema by one version.
+const MIGRATIONS: &[&str] = &[
+    // 1: library, chapters, progress, app settings, extension state.
+    "
+    CREATE TABLE manga (
+        source_id        TEXT NOT NULL,
+        manga_id         TEXT NOT NULL,
+        title            TEXT NOT NULL,
+        cover            TEXT NOT NULL DEFAULT '',
+        in_library       INTEGER NOT NULL DEFAULT 0,
+        added_at         INTEGER,
+        last_read_at     INTEGER,
+        last_checked_at  INTEGER,
+        last_check_error TEXT,
+        PRIMARY KEY (source_id, manga_id)
+    );
+    CREATE TABLE chapters (
+        source_id  TEXT NOT NULL,
+        manga_id   TEXT NOT NULL,
+        chapter_id TEXT NOT NULL,
+        position   INTEGER NOT NULL,   -- reading order, 0 = first
+        data       TEXT NOT NULL,      -- the Chapter as JSON
+        first_seen INTEGER NOT NULL,
+        is_new     INTEGER NOT NULL DEFAULT 0,  -- found by an update check
+        PRIMARY KEY (source_id, manga_id, chapter_id)
+    );
+    CREATE INDEX chapters_new ON chapters (is_new, first_seen);
+    CREATE TABLE progress (
+        source_id  TEXT NOT NULL,
+        manga_id   TEXT NOT NULL,
+        chapter_id TEXT NOT NULL,
+        page       INTEGER NOT NULL DEFAULT 0,
+        pages      INTEGER NOT NULL DEFAULT 0,
+        read       INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (source_id, manga_id, chapter_id)
+    );
+    CREATE TABLE app_meta (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    CREATE TABLE extension_state (
+        source_id TEXT NOT NULL,
+        scope     TEXT NOT NULL,   -- 'state' or 'keychain' (encrypted)
+        key       TEXT NOT NULL,
+        value     TEXT NOT NULL,
+        PRIMARY KEY (source_id, scope, key)
+    );
+    ",
+];
+
+pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let version = usize::try_from(version).unwrap_or(usize::MAX);
+    if version > MIGRATIONS.len() {
+        return Err(rusqlite::Error::InvalidParameterName(format!(
+            "the library database is from a newer screentone (schema {version}, this build knows {})",
+            MIGRATIONS.len()
+        )));
+    }
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+        tx.commit()?;
+    }
+    Ok(())
+}

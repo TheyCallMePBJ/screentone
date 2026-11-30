@@ -43,6 +43,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      # The frontend in headless Chrome against a fake backend.
+      - run: npm run test:ui
       # The app embeds ui/dist at compile time, so the frontend builds first.
       - run: npm run build:ui
       - run: cargo build --workspace --all-targets --locked

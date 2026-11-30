@@ -3,6 +3,7 @@
 // which keeps Paperback's camelCase.
 
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 /** The source's opaque pagination state. Pass it back exactly as received. */
 export type Cursor = unknown;
@@ -142,6 +143,74 @@ export interface RepoIndex {
   sources: RepoSource[];
 }
 
+export interface ChapterProgress {
+  chapter_id: string;
+  /** Last page shown, 0-based. */
+  page: number;
+  /** Page count when last read; 0 if unknown. */
+  pages: number;
+  read: boolean;
+  updated_at: number;
+}
+
+export interface Resume {
+  chapter: Chapter;
+  page: number;
+  pages: number;
+  /** False when nothing of the title has been read yet. */
+  started: boolean;
+}
+
+export interface LibraryEntry {
+  source_id: string;
+  manga_id: string;
+  title: string;
+  cover: string;
+  in_library: boolean;
+  added_at: number | null;
+  last_read_at: number | null;
+  last_checked_at: number | null;
+  check_error: string | null;
+  last_update_at: number | null;
+  chapters: number;
+  unread: number;
+  new: number;
+  resume: Resume | null;
+}
+
+export interface MangaState {
+  entry: LibraryEntry | null;
+  progress: ChapterProgress[];
+}
+
+export interface UpdateEntry {
+  source_id: string;
+  manga_id: string;
+  title: string;
+  cover: string;
+  chapter: Chapter;
+  found_at: number;
+  read: boolean;
+}
+
+export interface UpdateProgress {
+  done: number;
+  total: number;
+  new_chapters: number;
+}
+
+export interface CheckSummary {
+  checked: number;
+  new_chapters: number;
+  failures: { source_id: string; manga_id: string; title: string; error: string }[];
+  skipped: boolean;
+}
+
+export interface UpdateStatus {
+  running: boolean;
+  last_check: number | null;
+}
+
 /** Errors from commands: `{ kind, message, url? }`. */
 export interface AppError {
   kind: 'cloudflare' | 'unsupported' | 'timeout' | 'extension' | 'other';
@@ -179,7 +248,9 @@ export const api = {
   search: (source: string, query: SearchQuery, cursor: Cursor | null) =>
     invoke<Paged<MangaTile>>('search', { source, query, cursor }),
   mangaDetails: (source: string, manga: string) => invoke<Manga>('manga_details', { source, manga }),
-  chapters: (source: string, manga: string) => invoke<Chapter[]>('chapters', { source, manga }),
+  /** In reading order. Saved titles answer from the stored list unless `refresh`. */
+  chapters: (source: string, manga: string, refresh = false) =>
+    invoke<Chapter[]>('chapters', { source, manga, refresh }),
   pages: (source: string, manga: string, chapter: string) =>
     invoke<string[]>('pages', { source, manga, chapter }),
   shareUrl: (source: string, manga: string) => invoke<string | null>('share_url', { source, manga }),
@@ -188,7 +259,29 @@ export const api = {
     invoke<'passed' | 'closed'>('solve_cloudflare', { source, userAgent: navigator.userAgent }),
   imageCacheSize: () => invoke<number>('image_cache_size'),
   clearImageCache: () => invoke<void>('clear_image_cache'),
+
+  library: () => invoke<LibraryEntry[]>('library'),
+  history: (limit: number) => invoke<LibraryEntry[]>('history', { limit }),
+  mangaState: (source: string, manga: string) => invoke<MangaState>('manga_state', { source, manga }),
+  setInLibrary: (source: string, manga: string, inLibrary: boolean, title: string, cover: string) =>
+    invoke<LibraryEntry | null>('set_in_library', { source, manga, inLibrary, title, cover }),
+  saveProgress: (source: string, manga: string, chapter: string, page: number, pages: number) =>
+    invoke<void>('save_progress', { source, manga, chapter, page, pages }),
+  setRead: (source: string, manga: string, chapters: string[], read: boolean) =>
+    invoke<void>('set_read', { source, manga, chapters, read }),
+  updates: (limit: number) => invoke<UpdateEntry[]>('updates', { limit }),
+  checkUpdates: () => invoke<CheckSummary>('check_updates'),
+  updateStatus: () => invoke<UpdateStatus>('update_status'),
 };
+
+/** Called when the library changes behind the page's back (update checks). */
+export function onLibraryChanged(f: () => void): Promise<UnlistenFn> {
+  return listen('library-changed', f);
+}
+
+export function onUpdateProgress(f: (p: UpdateProgress) => void): Promise<UnlistenFn> {
+  return listen<UpdateProgress>('update-progress', (e) => f(e.payload));
+}
 
 function base64url(text: string): string {
   const bytes = new TextEncoder().encode(text);

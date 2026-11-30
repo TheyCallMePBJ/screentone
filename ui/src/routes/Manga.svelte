@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, imageUrl, type Chapter, type Manga } from '../lib/api';
-  import { chapterLabel, chaptersFor } from '../lib/chapters';
+  import { api, errorMessage, imageUrl, type Chapter, type ChapterProgress, type Manga, type MangaState } from '../lib/api';
+  import { chapterLabel, chaptersFor, resumeLabel } from '../lib/chapters';
   import { href } from '../lib/router.svelte';
   import ErrorNotice from '../components/ErrorNotice.svelte';
   import Spinner from '../components/Spinner.svelte';
@@ -15,6 +15,22 @@
   let chaptersError = $state<unknown>(null);
   let newestFirst = $state(true);
   let coverFailed = $state(false);
+  let saved = $state<MangaState | null>(null);
+  let libraryBusy = $state(false);
+  let libraryError = $state<string | null>(null);
+
+  let progress = $derived(
+    Object.fromEntries((saved?.progress ?? []).map((p) => [p.chapter_id, p])) as Record<string, ChapterProgress>,
+  );
+  let inLibrary = $derived(saved?.entry?.in_library ?? false);
+
+  async function loadSaved() {
+    try {
+      saved = await api.mangaState(source, manga);
+    } catch (e) {
+      console.error('library state', e);
+    }
+  }
 
   async function loadDetails() {
     detailsError = null;
@@ -34,17 +50,69 @@
     }
   }
 
+  // Saved titles show their stored chapter list right away, then refresh it.
+  async function loadAll() {
+    await Promise.all([loadDetails(), loadSaved(), loadChapters()]);
+    if (saved?.entry && !chaptersError) {
+      try {
+        chapters = await chaptersFor(source, manga, true);
+        await loadSaved();
+      } catch (e) {
+        console.warn('refreshing chapters failed', e);
+      }
+    }
+  }
+
   $effect(() => {
     void source;
     void manga;
     details = null;
     chapters = null;
+    saved = null;
     coverFailed = false;
-    untrack(() => {
-      loadDetails();
-      loadChapters();
-    });
+    untrack(loadAll);
   });
+
+  async function toggleLibrary() {
+    if (!details) return;
+    libraryBusy = true;
+    libraryError = null;
+    try {
+      await api.setInLibrary(source, manga, !inLibrary, details.titles[0] ?? manga, details.image);
+      await loadSaved();
+    } catch (e) {
+      libraryError = errorMessage(e);
+    } finally {
+      libraryBusy = false;
+    }
+  }
+
+  async function setRead(ids: string[], read: boolean) {
+    await api.setRead(source, manga, ids, read);
+    await loadSaved();
+  }
+
+  /** Marks this chapter and every earlier one read. */
+  function readUpTo(c: Chapter) {
+    if (!chapters) return;
+    const i = chapters.findIndex((x) => x.id === c.id);
+    setRead(chapters.slice(0, i + 1).map((x) => x.id), true);
+  }
+
+  function back() {
+    if (history.length > 1) history.back();
+    else location.hash = href(['browse', source]);
+  }
+
+  // Where "continue" leads. Unsaved titles start at the first chapter.
+  let resume = $derived.by(() => {
+    if (!chapters?.length) return null;
+    const r = saved?.entry?.resume;
+    if (r && chapters.some((c) => c.id === r.chapter.id)) return r;
+    if (saved?.entry && !r && saved.progress.length) return null; // all read
+    return { chapter: chapters[0], page: 0, pages: 0, started: false };
+  });
+  let allRead = $derived(!!chapters?.length && chapters.every((c) => progress[c.id]?.read));
 
   // Sources often put HTML in descriptions; show it as plain text.
   function plain(html: string): string {
@@ -64,7 +132,7 @@
 
 <div class="page">
   <div class="page-header">
-    <a class="btn ghost" href={href(['browse', source])}>←</a>
+    <button class="btn ghost" onclick={back} aria-label="Back">←</button>
   </div>
 
   {#if detailsError}
@@ -90,14 +158,22 @@
           {#if details.adult}<span class="badge warning">18+</span>{/if}
           {#if details.rating}<span class="muted">★ {details.rating.toFixed(1)}</span>{/if}
         </p>
-        {#if chapters?.length}
-          <div class="actions">
-            <a class="btn primary" href={href(['read', source, manga, chapters[0].id])}>Start reading</a>
-            {#if chapters.length > 1}
-              <a class="btn" href={href(['read', source, manga, chapters[chapters.length - 1].id])}>Latest chapter</a>
-            {/if}
-          </div>
-        {/if}
+        <div class="actions">
+          {#if resume}
+            <a class="btn primary" href={href(['read', source, manga, resume.chapter.id])}>
+              {resume.started ? `Continue · ${resumeLabel(resume.chapter, resume.page, resume.pages)}` : 'Start reading'}
+            </a>
+          {:else if chapters?.length}
+            <a class="btn primary" href={href(['read', source, manga, chapters[0].id])}>Read again</a>
+          {/if}
+          {#if chapters && chapters.length > 1}
+            <a class="btn" href={href(['read', source, manga, chapters[chapters.length - 1].id])}>Latest chapter</a>
+          {/if}
+          <button class="btn" class:in-library={inLibrary} onclick={toggleLibrary} disabled={libraryBusy} aria-pressed={inLibrary}>
+            {libraryBusy ? 'Saving…' : inLibrary ? '✓ In library' : 'Add to library'}
+          </button>
+        </div>
+        {#if libraryError}<p class="error">{libraryError}</p>{/if}
         {#if details.description}<p class="desc">{plain(details.description)}</p>{/if}
         {#each details.tags as section (section.id)}
           {#if section.tags.length}
@@ -117,7 +193,10 @@
         <button class="btn small ghost" onclick={() => (newestFirst = !newestFirst)}>
           {newestFirst ? 'Newest first' : 'Oldest first'}
         </button>
-        <button class="btn small ghost" onclick={() => loadChapters(true)}>Refresh</button>
+        <button class="btn small ghost" onclick={() => setRead(chapters!.map((c) => c.id), !allRead)}>
+          {allRead ? 'Mark all unread' : 'Mark all read'}
+        </button>
+        <button class="btn small ghost" onclick={() => loadChapters(true).then(loadSaved)}>Refresh</button>
       {/if}
     </div>
     {#if chaptersError}
@@ -129,13 +208,29 @@
     {:else}
       <ul>
         {#each shown as c (c.id)}
-          <li>
+          {@const p = progress[c.id]}
+          <li class:read={p?.read}>
             <a href={href(['read', source, manga, c.id])}>
               <span class="name">{chapterLabel(c)}</span>
-              <span class="muted small">
+              {#if p && !p.read && p.pages > 0 && p.page > 0}
+                <span class="where small">p. {p.page + 1}/{p.pages}</span>
+              {/if}
+              <span class="muted small meta">
                 {[c.group, formatDate(c.published), c.language].filter(Boolean).join(' · ')}
               </span>
             </a>
+            <span class="row-actions">
+              {#if !p?.read}
+                <button class="btn small ghost" title="Mark this and earlier chapters read" onclick={() => readUpTo(c)}>↧ Read up to here</button>
+              {/if}
+              <button
+                class="btn small ghost mark"
+                title={p?.read ? 'Mark unread' : 'Mark read'}
+                aria-label={p?.read ? `Mark ${chapterLabel(c)} unread` : `Mark ${chapterLabel(c)} read`}
+                aria-pressed={!!p?.read}
+                onclick={() => setRead([c.id], !p?.read)}>✓</button
+              >
+            </span>
           </li>
         {/each}
       </ul>
@@ -219,24 +314,70 @@
     border-radius: var(--radius);
     background: var(--surface);
   }
+  li {
+    display: flex;
+    align-items: center;
+  }
   li + li {
     border-top: 1px solid var(--border);
   }
+  li:hover {
+    background: var(--surface-2);
+  }
   li a {
+    flex: 1;
+    min-width: 0;
     display: flex;
-    justify-content: space-between;
+    align-items: baseline;
     gap: 12px;
     padding: 10px 14px;
     text-decoration: none;
-  }
-  li a:hover {
-    background: var(--surface-2);
   }
   .name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .meta {
+    margin-left: auto;
+  }
+  .where {
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  li.read .name {
+    color: var(--muted);
+  }
+  .row-actions {
+    display: flex;
+    gap: 2px;
+    padding-right: 8px;
+  }
+  .row-actions .btn:not(.mark) {
+    visibility: hidden;
+  }
+  li:hover .row-actions .btn,
+  .row-actions .btn:focus-visible {
+    visibility: visible;
+  }
+  .mark {
+    color: var(--muted);
+    opacity: 0.35;
+  }
+  li.read .mark,
+  li:hover .mark {
+    opacity: 1;
+  }
+  li.read .mark {
+    color: var(--accent);
+  }
+  .in-library {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .error {
+    color: var(--danger);
   }
   .small {
     font-size: 0.85rem;

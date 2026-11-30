@@ -3,8 +3,10 @@
 mod cloudflare;
 mod commands;
 mod error;
+mod library;
 mod protocol;
 mod state;
+mod updates;
 
 use std::sync::Arc;
 
@@ -34,7 +36,9 @@ pub fn run() {
                 None => (paths.app_data_dir()?, paths.app_cache_dir()?),
             };
             tracing::info!(data = %data.display(), cache = %cache.display(), "starting");
-            app.manage(Arc::new(AppState::new(&data, &cache)?));
+            let state = Arc::new(AppState::new(&data, &cache)?);
+            app.manage(state.clone());
+            tauri::async_runtime::spawn(updates::schedule(app.handle().clone(), state));
             Ok(())
         })
         .on_page_load(|webview, payload| {
@@ -76,6 +80,15 @@ pub fn run() {
             commands::solve_cloudflare,
             commands::image_cache_size,
             commands::clear_image_cache,
+            library::library,
+            library::history,
+            library::manga_state,
+            library::set_in_library,
+            library::save_progress,
+            library::set_read,
+            library::updates,
+            library::check_updates,
+            library::update_status,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the app");

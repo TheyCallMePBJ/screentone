@@ -1,0 +1,277 @@
+use super::*;
+
+fn ch(id: &str, number: f64) -> Chapter {
+    Chapter {
+        id: id.into(),
+        name: String::new(),
+        number,
+        volume: None,
+        group: None,
+        language: None,
+        published: None,
+        sorting_index: None,
+    }
+}
+
+fn ids(chapters: &[Chapter]) -> Vec<&str> {
+    chapters.iter().map(|c| c.id.as_str()).collect()
+}
+
+fn lib() -> Library {
+    Library::in_memory().unwrap()
+}
+
+#[test]
+fn first_sync_is_known_later_ones_are_new() {
+    let l = lib();
+    l.remember("S", "m", "Title", "cover").unwrap();
+    let first = l
+        .sync_chapters("S", "m", &[ch("1", 1.0), ch("2", 2.0)])
+        .unwrap();
+    assert!(first.is_empty());
+    let added = l
+        .sync_chapters("S", "m", &[ch("1", 1.0), ch("2", 2.0), ch("3", 3.0)])
+        .unwrap();
+    assert_eq!(ids(&added), ["3"]);
+    assert_eq!(ids(&l.chapters("S", "m").unwrap()), ["1", "2", "3"]);
+
+    // Updates only list library titles.
+    assert!(l.updates(10).unwrap().is_empty());
+    l.set_in_library("S", "m", true).unwrap();
+    let updates = l.updates(10).unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].chapter.id, "3");
+    assert_eq!(updates[0].title, "Title");
+    assert!(!updates[0].read);
+
+    let e = l.entry("S", "m").unwrap().unwrap();
+    assert_eq!((e.chapters, e.unread, e.new), (3, 3, 1));
+    assert!(e.in_library && e.added_at.is_some());
+}
+
+#[test]
+fn removed_chapters_go_and_duplicates_collapse() {
+    let l = lib();
+    l.remember("S", "m", "T", "").unwrap();
+    l.sync_chapters("S", "m", &[ch("1", 1.0), ch("2", 2.0)])
+        .unwrap();
+    let added = l
+        .sync_chapters("S", "m", &[ch("2", 2.0), ch("3", 3.0), ch("3", 3.0)])
+        .unwrap();
+    assert_eq!(ids(&added), ["3"]);
+    assert_eq!(ids(&l.chapters("S", "m").unwrap()), ["2", "3"]);
+    // An empty list (a broken page, usually) doesn't wipe the chapters.
+    l.sync_chapters("S", "m", &[]).unwrap();
+    assert_eq!(l.chapters("S", "m").unwrap().len(), 2);
+}
+
+#[test]
+fn progress_marks_read_and_resumes() {
+    let l = lib();
+    l.remember("S", "m", "T", "").unwrap();
+    l.sync_chapters("S", "m", &[ch("1", 1.0), ch("2", 2.0), ch("3", 3.0)])
+        .unwrap();
+
+    // Nothing read: start at the first chapter.
+    let r = l.entry("S", "m").unwrap().unwrap().resume.unwrap();
+    assert_eq!((r.chapter.id.as_str(), r.page, r.started), ("1", 0, false));
+
+    assert!(!l.save_progress("S", "m", "1", 4, 20).unwrap());
+    let r = l.entry("S", "m").unwrap().unwrap().resume.unwrap();
+    assert_eq!(
+        (r.chapter.id.as_str(), r.page, r.pages, r.started),
+        ("1", 4, 20, true)
+    );
+
+    // The last page marks it read (once), and resume moves on.
+    assert!(l.save_progress("S", "m", "1", 19, 20).unwrap());
+    assert!(!l.save_progress("S", "m", "1", 19, 20).unwrap());
+    let e = l.entry("S", "m").unwrap().unwrap();
+    assert_eq!(e.unread, 2);
+    assert!(e.last_read_at.is_some());
+    assert_eq!(e.resume.unwrap().chapter.id, "2");
+
+    // Paging back doesn't unmark it.
+    l.save_progress("S", "m", "1", 3, 20).unwrap();
+    let p = l.progress("S", "m").unwrap();
+    assert!(
+        p.iter()
+            .any(|p| p.chapter_id == "1" && p.read && p.page == 3)
+    );
+
+    // Everything read: nothing to resume.
+    l.set_read("S", "m", &["2".into(), "3".into()], true)
+        .unwrap();
+    l.save_progress("S", "m", "3", 9, 10).unwrap();
+    let e = l.entry("S", "m").unwrap().unwrap();
+    assert_eq!(e.unread, 0);
+    assert!(e.resume.is_none());
+
+    l.set_read("S", "m", &["3".into()], false).unwrap();
+    let e = l.entry("S", "m").unwrap().unwrap();
+    assert_eq!(e.unread, 1);
+    // Unread starts over, and "continue" follows the last chapter read.
+    let r = e.resume.unwrap();
+    assert_eq!((r.chapter.id.as_str(), r.page), ("3", 0));
+}
+
+#[test]
+fn marking_read_moves_continue_past_marked_chapters() {
+    let l = lib();
+    l.remember("S", "m", "T", "").unwrap();
+    let list: Vec<_> = (1..=6).map(|n| ch(&n.to_string(), n as f64)).collect();
+    l.sync_chapters("S", "m", &list).unwrap();
+    // Read chapter 2, then mark everything up to 4 read without reading it.
+    l.save_progress("S", "m", "2", 9, 10).unwrap();
+    l.set_read(
+        "S",
+        "m",
+        &["1".into(), "2".into(), "3".into(), "4".into()],
+        true,
+    )
+    .unwrap();
+    let r = l.entry("S", "m").unwrap().unwrap().resume.unwrap();
+    assert_eq!(r.chapter.id, "5");
+    // Marking alone (nothing read) also continues after the marked ones.
+    l.remember("S", "n", "T", "").unwrap();
+    l.sync_chapters("S", "n", &list).unwrap();
+    l.set_read("S", "n", &["1".into(), "2".into()], true)
+        .unwrap();
+    assert_eq!(
+        l.entry("S", "n")
+            .unwrap()
+            .unwrap()
+            .resume
+            .unwrap()
+            .chapter
+            .id,
+        "3"
+    );
+    assert!(l.entry("S", "n").unwrap().unwrap().last_read_at.is_none());
+}
+
+#[test]
+fn history_is_newest_first_and_library_is_filtered() {
+    let l = lib();
+    for m in ["a", "b", "c"] {
+        l.remember("S", m, m, "").unwrap();
+    }
+    l.set_in_library("S", "b", true).unwrap();
+    l.save_progress("S", "a", "x", 0, 5).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    l.save_progress("S", "c", "x", 0, 5).unwrap();
+    let h: Vec<_> = l
+        .history(10)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.manga_id)
+        .collect();
+    assert_eq!(h, ["c", "a"]);
+    let lib: Vec<_> = l
+        .library()
+        .unwrap()
+        .into_iter()
+        .map(|e| e.manga_id)
+        .collect();
+    assert_eq!(lib, ["b"]);
+    l.set_in_library("S", "b", false).unwrap();
+    assert!(l.library().unwrap().is_empty());
+}
+
+#[test]
+fn remember_keeps_existing_fields() {
+    let l = lib();
+    assert!(l.remember("S", "m", "Title", "c.jpg").unwrap());
+    assert!(!l.remember("S", "m", "", "").unwrap());
+    let e = l.entry("S", "m").unwrap().unwrap();
+    assert_eq!((e.title.as_str(), e.cover.as_str()), ("Title", "c.jpg"));
+    assert!(l.knows("S", "m").unwrap());
+    assert!(!l.knows("S", "other").unwrap());
+}
+
+#[test]
+fn extension_state_and_encrypted_keychain() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("library.db");
+    let key = KeySource::File(dir.path().join("key"));
+    {
+        let l = Library::open(&db, &key).unwrap();
+        l.set("Src", Scope::State, "prefs", "{\"a\":1}".into());
+        l.set("Src", Scope::Keychain, "token", "\"secret-token\"".into());
+        assert_eq!(
+            l.get("Src", Scope::Keychain, "token").as_deref(),
+            Some("\"secret-token\"")
+        );
+        assert_eq!(l.get("Src", Scope::State, "token"), None);
+        assert_eq!(l.get("Other", Scope::Keychain, "token"), None);
+    }
+    // Stored encrypted.
+    let raw: String = Connection::open(&db)
+        .unwrap()
+        .query_row(
+            "SELECT value FROM extension_state WHERE scope = 'keychain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!raw.contains("secret-token"));
+    // Survives reopening with the same key.
+    let l = Library::open(&db, &key).unwrap();
+    assert_eq!(
+        l.get("Src", Scope::State, "prefs").as_deref(),
+        Some("{\"a\":1}")
+    );
+    assert_eq!(
+        l.get("Src", Scope::Keychain, "token").as_deref(),
+        Some("\"secret-token\"")
+    );
+    l.delete("Src", Scope::Keychain, "token");
+    assert_eq!(l.get("Src", Scope::Keychain, "token"), None);
+    // A different key can't read the old values.
+    l.set("Src", Scope::Keychain, "token", "\"x\"".into());
+    drop(l);
+    let other = Library::open(&db, &KeySource::File(dir.path().join("other-key"))).unwrap();
+    assert_eq!(other.get("Src", Scope::Keychain, "token"), None);
+}
+
+#[test]
+fn imports_the_old_state_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("state.json");
+    {
+        let old = crate::state::MemoryStore::with_file(&file).unwrap();
+        old.set("Src", Scope::State, "k", "1".into());
+        old.set("Src", Scope::Keychain, "t", "\"tok\"".into());
+    }
+    let l = lib();
+    assert_eq!(l.import_state_file(&file).unwrap(), 2);
+    assert_eq!(l.get("Src", Scope::State, "k").as_deref(), Some("1"));
+    assert_eq!(
+        l.get("Src", Scope::Keychain, "t").as_deref(),
+        Some("\"tok\"")
+    );
+    assert!(!file.exists());
+    assert_eq!(l.import_state_file(&file).unwrap(), 0);
+}
+
+#[test]
+fn reopening_keeps_the_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("library.db");
+    let key = KeySource::File(dir.path().join("key"));
+    Library::open(&db, &key)
+        .unwrap()
+        .remember("S", "m", "T", "")
+        .unwrap();
+    let l = Library::open(&db, &key).unwrap();
+    assert!(l.knows("S", "m").unwrap());
+}
+
+#[test]
+fn app_meta_round_trips() {
+    let l = lib();
+    assert_eq!(l.meta("k").unwrap(), None);
+    l.set_meta("k", "1").unwrap();
+    l.set_meta("k", "2").unwrap();
+    assert_eq!(l.meta("k").unwrap().as_deref(), Some("2"));
+}

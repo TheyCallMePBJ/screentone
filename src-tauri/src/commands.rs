@@ -163,13 +163,27 @@ pub async fn manga_details(
     Ok(state.source(&source).await?.manga_details(&manga).await?)
 }
 
+/// The chapter list in reading order. Titles in the library or history
+/// answer from the stored list unless `refresh`; fetched lists of those
+/// titles are stored (new chapters show up in updates).
 #[tauri::command]
 pub async fn chapters(
     state: AppStateRef<'_>,
     source: String,
     manga: String,
+    refresh: bool,
 ) -> AppResult<Vec<Chapter>> {
-    Ok(state.source(&source).await?.chapters(&manga).await?)
+    if !refresh {
+        let stored = state.library.chapters(&source, &manga)?;
+        if !stored.is_empty() {
+            return Ok(stored);
+        }
+    }
+    if state.library.knows(&source, &manga)? {
+        return crate::library::store_chapters(&state, &source, &manga).await;
+    }
+    let chapters = state.source(&source).await?.chapters(&manga).await?;
+    Ok(screentone_core::source::reading_order(chapters))
 }
 
 #[tauri::command]

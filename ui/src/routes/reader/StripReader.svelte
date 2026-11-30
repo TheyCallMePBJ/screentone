@@ -1,10 +1,11 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import PageImage from '../../components/PageImage.svelte';
 
   let {
     source,
     pages,
+    start = 0,
     maxWidth,
     gap,
     onpage,
@@ -13,6 +14,8 @@
   }: {
     source: string;
     pages: string[];
+    /** Page to open at (resuming). */
+    start?: number;
     /** Strip width cap in px; 0 = full width. */
     maxWidth: number;
     gap: number;
@@ -27,15 +30,58 @@
   const BEHIND = 4;
   const AHEAD = 8;
 
-  let current = $state(0);
+  // Keyed per chapter by the reader, so the first value of `start` is the one.
+  let current = $state(untrack(() => start));
   /** Height / width per page, once known. */
   let ratios = $state<(number | null)[]>([]);
   let scroller = $state<HTMLElement>();
 
   $effect(() => {
     ratios = pages.map(() => null);
-    current = 0;
+    current = start;
   });
+
+  // Open at the start page. Pages above it have no size yet; they keep a
+  // placeholder height until they load (see `measured`).
+  let positioned = false;
+  $effect(() => {
+    if (!scroller || positioned) return;
+    positioned = true;
+    if (start > 0) scroller.querySelector(`.slot[data-index="${start}"]`)?.scrollIntoView({ block: 'start' });
+  });
+
+  /** The page at the top of the view, and how far its top is above it. */
+  let anchor: { index: number; offset: number } | null = null;
+
+  /** Records a page's size. Pages loading above the view would push it down
+   *  (WebKitGTK has no scroll anchoring), so before a batch of size changes
+   *  remember the page at the top of the view, and after the DOM updates
+   *  scroll so it's back where it was. */
+  function measured(i: number, w: number, h: number) {
+    if (ratios[i]) return;
+    if (scroller && !anchor) {
+      const top = scroller.getBoundingClientRect().top;
+      for (const el of scroller.querySelectorAll<HTMLElement>('.slot')) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom > top) {
+          anchor = { index: Number(el.dataset.index), offset: r.top - top };
+          break;
+        }
+      }
+      tick().then(restoreAnchor);
+    }
+    ratios[i] = h / w;
+  }
+
+  function restoreAnchor() {
+    const a = anchor;
+    anchor = null;
+    if (!a || !scroller) return;
+    const el = scroller.querySelector<HTMLElement>(`.slot[data-index="${a.index}"]`);
+    if (!el) return;
+    const drift = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - a.offset;
+    if (Math.abs(drift) >= 0.5) scroller.scrollTop += drift;
+  }
 
   // Track the page under the middle of the viewport.
   $effect(() => {
@@ -87,7 +133,7 @@
         class:unknown={!ratios[i]}
       >
         {#if i >= current - BEHIND && i <= current + AHEAD}
-          <PageImage {source} {url} index={i} class="page-img" onsize={(w, h) => (ratios[i] = h / w)} />
+          <PageImage {source} {url} index={i} class="page-img" onsize={(w, h) => measured(i, w, h)} />
         {/if}
       </div>
     {/each}
@@ -103,6 +149,8 @@
     inset: 0;
     overflow-y: auto;
     outline: none;
+    /* `measured` keeps the position itself; don't let Chromium do it twice. */
+    overflow-anchor: none;
   }
   .strip {
     margin: 0 auto;
@@ -113,8 +161,11 @@
     width: 100%;
     position: relative;
   }
+  /* A fixed placeholder height: a loading image mustn't resize its slot
+     before `measured` runs, or the scroll position can't be kept. */
   .slot.unknown {
-    min-height: 90vh;
+    height: 90vh;
+    overflow: hidden;
   }
   .slot :global(img.page-img) {
     width: 100%;

@@ -6,11 +6,12 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use screentone_core::{
     compat::v08::{LoadOptions, V08Source},
+    library::{KeySource, Library},
     net::{Fixture, HttpClient, LiveClient, LiveClientConfig, Recorder, ReplayClient},
     repo::{self, RepoUrl, SourceStore},
     runtime::HostConfig,
     source::{Cursor, SearchQuery, Source, Tag},
-    state::{MemoryStore, StateStore},
+    state::StateStore,
 };
 
 #[derive(Parser)]
@@ -462,10 +463,18 @@ async fn load(
             (store.bundle(&id)?, Some(id))
         }
     };
+    // The app's library database, so logins made in the app work here too.
     let state: Arc<dyn StateStore> = if cli.replay.is_some() {
-        Arc::new(MemoryStore::new())
+        Arc::new(Library::in_memory()?)
     } else {
-        Arc::new(MemoryStore::with_file(data_dir.join("state.json"))?)
+        let library = Library::open(
+            &data_dir.join("library.db"),
+            &KeySource::Keyring {
+                fallback_file: data_dir.join("keychain.key"),
+            },
+        )?;
+        library.import_state_file(&data_dir.join("state.json"))?;
+        Arc::new(library)
     };
     let t = Instant::now();
     let source = V08Source::load(

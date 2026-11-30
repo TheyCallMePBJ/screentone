@@ -219,13 +219,18 @@ Images are where performance is won or lost:
   drop pages far behind, and use `decoding="async"` on images.
 
 ### Storage
-- **SQLite** (`sqlx` or `rusqlite`) for the library, chapters, read progress,
-  installed repos and sources, source settings (the 0.8 state manager),
-  tracker links (library title → tracker id) and the pending tracker
-  read-action queue.
-- Secrets from the state manager's `keychain` (OAuth tokens) go in the OS
-  keyring (`keyring` crate: Secret Service / Windows Credential Manager), not
-  SQLite.
+- **SQLite** (`rusqlite`, bundled) in `library.db`: the library, stored
+  chapter lists, read progress, extension state (the 0.8 state manager),
+  and later tracker links and the pending tracker read-action queue.
+  Installed repos and sources stay in `sources/sources.json` next to the
+  bundles.
+- Secrets from the state manager's `keychain` (OAuth tokens) are stored
+  encrypted (XChaCha20-Poly1305) in SQLite. The key is in the OS keyring
+  (`keyring` crate: Secret Service / Windows Credential Manager). One
+  keyring entry holds the key, so values aren't limited by the keyring's
+  size limits (Credential Manager allows ~2.5 KB, about one OAuth token
+  pair). Without a keyring the key falls back to `keychain.key` in the data
+  folder, with a warning in the log.
 - Use Tauri's path API or the `directories` crate for every location. Never
   hardcode paths.
 
@@ -293,6 +298,7 @@ Ubuntu names). Windows needs the MSVC toolchain; WebView2 ships with Windows.
 npm install                   # once
 npm run tauri dev             # the app, with the Svelte dev server
 npm run check                 # svelte-check + TypeScript
+npm run test:ui               # the UI in headless Chrome, with a fake backend
 npm run build:ui              # build ui/dist (cargo builds of the app embed it)
 cargo test --workspace        # synthetic extensions + recorded fixtures, no network
 cargo run -p screentone-cli -- --repo <repo-url> -s <SourceId> search "query"
@@ -302,7 +308,12 @@ cargo run -p screentone-cli -- installed
 
 - The CLI's `install` writes to the same data directory the app reads, so
   sources installed from the terminal show up in the app. Once installed,
-  `-s <SourceId>` works without `--repo`.
+  `-s <SourceId>` works without `--repo`. The CLI also uses the app's
+  `library.db` for extension state, so logins made in the app work there.
+- `npm run test:ui` serves the real frontend with Vite and drives it in
+  headless Chrome; `ui/tests/fake-backend.js` stands in for the Rust
+  commands. It finds Chrome/Chromium in the usual places, or set `CHROME`.
+  `SHOTS=<dir>` saves screenshots.
 - `SCREENTONE_DATA_DIR=<dir>` makes the app use another data directory
   (images are cached in `<dir>/cache`), so you can test without touching your
   real library. In debug builds, `SCREENTONE_ROUTE=read/<source>/<manga>/<chapter>`
@@ -367,10 +378,11 @@ cargo run -p screentone-cli -- installed
 
 ### Milestone 2: library + trackers
 - [x] Add repo by URL, install/update/remove sources (done in Milestone 1)
-- [ ] Library with read progress and "continue reading"
-- [ ] Update checks for new chapters (re-fetch `getChapters` and diff; 0.8 has
-      no `filterUpdatedManga`)
-- [ ] State manager saved in SQLite; `keychain` in the OS keyring
+- [x] Library with read progress and "continue reading"
+- [x] Update checks for new chapters (re-fetch `getChapters` and diff; 0.8 has
+      no `filterUpdatedManga`), in the background every 6 hours and on demand
+- [x] State manager saved in SQLite; `keychain` encrypted with a key kept in
+      the OS keyring
 - [ ] Dynamic UI: handle registry and a Svelte renderer for DUI forms
       (source menus, settings, tracker progress forms)
 - [ ] OAuth button: webview login with `paperback://` redirect interception;

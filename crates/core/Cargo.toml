@@ -8,12 +8,15 @@ rust-version.workspace = true
 
 [dependencies]
 base64 = "0.23.1"
+chacha20poly1305 = "0.11.0"
 cookie_store = { version = "0.22", features = ["serde_json"] }
 encoding_rs = "0.8.44"
 hex = "0.4.3"
+keyring = "4.2.0"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "cookies", "gzip", "brotli", "deflate", "http2", "charset"] }
 reqwest_cookie_store = "0.10.0"
 rquickjs = { version = "0.15", features = ["futures", "parallel", "macro", "classes", "properties", "array-buffer", "allocator"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
