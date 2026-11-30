@@ -190,6 +190,13 @@ Please go to the homepage of <${_TestSource.name}> and press the cloud icon.`);
     async testSpin() {
       for (;;) {}
     }
+    // Allocates until the heap limit. With `leak`, the memory stays reachable
+    // from a global, so even the error reporting afterwards can't allocate.
+    async testHog(leak) {
+      const a = [];
+      if (leak) globalThis.__hog = a;
+      for (;;) a.push("x".repeat(100) + a.length);
+    }
     async testSlow(ms) {
       await sleep(ms);
       return ms;

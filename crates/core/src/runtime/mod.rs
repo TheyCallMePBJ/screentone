@@ -5,6 +5,7 @@
 //! A background task (`drive`) runs JS jobs and the Rust futures JS spawned
 //! (HTTP, timers), so several calls into one extension can interleave.
 
+mod alloc;
 mod natives;
 
 use std::{
@@ -19,6 +20,7 @@ use std::{
 use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, CaughtError, Ctx, Function, Object};
 use tokio::sync::{mpsc, oneshot};
 
+use self::alloc::{Budget, LimitedAllocator};
 use crate::{
     Error, Result,
     net::{DEFAULT_USER_AGENT, HttpClient, RateLimiter},
@@ -29,7 +31,8 @@ const ENV_JS: &str = include_str!("env.js");
 
 #[derive(Debug, Clone)]
 pub struct HostConfig {
-    /// Heap limit for the extension's runtime.
+    /// Heap limit for the extension's runtime. Exceeding it fails the call
+    /// with an "out of memory" [`Error::Engine`].
     pub memory_limit: usize,
     /// QuickJS stack limit. Must stay below the thread stack size.
     pub max_stack_size: usize,
@@ -91,6 +94,7 @@ pub(crate) struct Shared {
     /// Increments on every Cloudflare challenge seen; with the URL of the last one.
     pub cf_seen: Mutex<(u64, Option<String>)>,
     interrupted: AtomicBool,
+    budget: Arc<Budget>,
 }
 
 impl Shared {
@@ -125,6 +129,13 @@ impl Shared {
         for (_, p) in pending {
             let _ = p.settle.send(Err(json.clone()));
         }
+    }
+
+    fn out_of_memory(&self, what: &str) -> Error {
+        Error::Engine(format!(
+            "{what} ran out of memory (limit {} MiB)",
+            self.budget.limit() >> 20
+        ))
     }
 
     pub(crate) fn note_cloudflare(&self, url: &str) {
@@ -163,8 +174,8 @@ impl JsHost {
         http: Arc<dyn HttpClient>,
         state: Arc<dyn StateStore>,
     ) -> Result<Self> {
-        let runtime = AsyncRuntime::new()?;
-        runtime.set_memory_limit(config.memory_limit).await;
+        let budget = Budget::new(config.memory_limit);
+        let runtime = AsyncRuntime::new_with_alloc(LimitedAllocator(budget.clone()))?;
         runtime.set_max_stack_size(config.max_stack_size).await;
 
         let shared = Arc::new(Shared {
@@ -180,6 +191,7 @@ impl JsHost {
             epoch: Instant::now(),
             cf_seen: Mutex::new((0, None)),
             interrupted: AtomicBool::new(false),
+            budget,
         });
 
         {
@@ -218,11 +230,21 @@ impl JsHost {
             let shared = shared.clone();
             tokio::spawn(async move {
                 let mut drive = Box::pin(runtime.drive());
+                let mut refusals_seen = shared.budget.refusals();
                 loop {
                     match drive.as_mut().await {
                         Ok(()) => break,
                         Err(e) => {
-                            if shared.interrupted.swap(false, Ordering::Relaxed) {
+                            let refusals = shared.budget.refusals();
+                            let oom = refusals != refusals_seen;
+                            refusals_seen = refusals;
+                            if oom {
+                                // A job died for lack of memory, possibly before it
+                                // could settle its call. Don't leave calls waiting
+                                // for their timeout.
+                                tracing::warn!(source = %shared.source_id, "extension ran out of memory");
+                                shared.fail_all_pending("the extension ran out of memory");
+                            } else if shared.interrupted.swap(false, Ordering::Relaxed) {
                                 // An interrupt is uncatchable, so the job that spun
                                 // can't settle its call. We can't tell which call
                                 // it belonged to; fail every pending one.
@@ -313,6 +335,7 @@ impl JsHost {
             },
         );
         let cf_before = self.shared.cf_seen.lock().unwrap().0;
+        let refusals_before = self.shared.budget.refusals();
 
         let _active = ActiveCall::new(&self.shared);
         let method_owned = method.to_owned();
@@ -386,6 +409,13 @@ impl JsHost {
 
         let cf = self.shared.cf_seen.lock().unwrap().clone();
         let cloudflare = (cf.0 != cf_before).then(|| cf.1.unwrap_or_default());
+        if settled.is_err() && self.shared.budget.refusals() != refusals_before {
+            // Whatever JS threw (often `null`), the cause was the heap limit.
+            self.runtime.run_gc().await;
+            return Err(self
+                .shared
+                .out_of_memory(&format!("{}.{method}", self.shared.source_id)));
+        }
         let result = match settled {
             Ok(json) => Ok(json),
             Err(json) => Err(serde_json::from_str(&json).unwrap_or(JsError {
@@ -403,6 +433,7 @@ impl JsHost {
         R: Send,
     {
         self.shared.progress();
+        let refusals_before = self.shared.budget.refusals();
         let _active = ActiveCall::new(&self.shared);
         let r = self.context.with(f).await;
         if self.shared.interrupted.swap(false, Ordering::Relaxed) {
@@ -410,6 +441,10 @@ impl JsHost {
                 "{}: script was interrupted after running too long",
                 self.shared.source_id
             )));
+        }
+        if r.is_err() && self.shared.budget.refusals() != refusals_before {
+            self.runtime.run_gc().await;
+            return Err(self.shared.out_of_memory(&self.shared.source_id));
         }
         r
     }

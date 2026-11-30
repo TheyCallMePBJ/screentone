@@ -628,25 +628,71 @@ async fn infinite_loop_is_interrupted() {
     assert!(source.manga_details("m1").await.is_ok());
 }
 
-#[tokio::test]
-async fn memory_limit() {
+async fn small_heap(limit_mib: usize) -> V08Source {
     let config = HostConfig {
-        memory_limit: 32 * 1024 * 1024,
+        memory_limit: limit_mib << 20,
         ..config()
     };
-    let source = load(
+    load(
         ESBUILD,
         Some("TestSource"),
         fixture("example.test.json"),
         Arc::new(MemoryStore::new()),
         config,
     )
-    .await;
-    source
-        .host()
-        .eval("hog.js", "globalThis.hog = () => { const a = []; for (;;) a.push('x'.repeat(1024) + a.length); };")
+    .await
+}
+
+fn is_oom(err: &Error) -> bool {
+    matches!(err, Error::Engine(m) if m.contains("ran out of memory"))
+}
+
+/// QuickJS often throws a bare `null` when it can't even allocate its own
+/// "out of memory" error; which allocation patterns do that varies by
+/// platform. The host must report out-of-memory either way.
+#[tokio::test]
+async fn memory_limit_in_scripts() {
+    for limit in [8, 16, 32] {
+        let source = small_heap(limit).await;
+        for size in [1, 7, 64, 100, 1000, 1024, 4096, 65536] {
+            let code = format!(
+                "(() => {{ const a = []; for (;;) a.push('x'.repeat({size}) + a.length); }})()"
+            );
+            let err = source.host().eval("hog.js", &code).await.unwrap_err();
+            assert!(is_oom(&err), "limit {limit} MiB, size {size}: {err}");
+        }
+        // Memory is released again afterwards.
+        assert!(source.manga_details("m1").await.is_ok());
+    }
+}
+
+#[tokio::test]
+async fn memory_limit_in_calls() {
+    let source = small_heap(16).await;
+    let err = source
+        .call_json("testHog", &[json!(false)])
         .await
-        .unwrap();
-    let err = source.host().eval("run.js", "hog()").await.unwrap_err();
-    assert!(err.to_string().contains("out of memory"), "{err}");
+        .unwrap_err();
+    assert!(is_oom(&err), "{err}");
+    assert!(source.manga_details("m1").await.is_ok());
+
+    // The memory stays reachable. Later calls may or may not find room, but
+    // must either work or fail promptly with out-of-memory, never hang until
+    // the call timeout.
+    let start = std::time::Instant::now();
+    let err = source
+        .call_json("testHog", &[json!(true)])
+        .await
+        .unwrap_err();
+    assert!(is_oom(&err), "{err}");
+    for _ in 0..3 {
+        if let Err(err) = source.manga_details("m1").await {
+            assert!(is_oom(&err), "{err}");
+        }
+    }
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        start.elapsed()
+    );
 }
