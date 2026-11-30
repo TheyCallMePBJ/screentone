@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 
 use crate::{
     Error, Result,
-    net::{HttpClient, HttpRequest},
+    net::{HttpClient, HttpRequest, HttpResponse},
     runtime::{HostConfig, JsHost},
     source::{
         Capabilities, Chapter, Cursor, HomeSection, Manga, MangaTile, Page, SearchField,
@@ -262,6 +262,20 @@ impl Source for V08Source {
             return Ok(None);
         }
         self.call("getMangaShareUrl", serde_json::json!([manga_id]))
+            .await
+    }
+
+    async fn fetch_image(&self, url: &str) -> Result<HttpResponse> {
+        #[derive(serde::Deserialize)]
+        struct Prepared {
+            manager: Option<usize>,
+            request: serde_json::Value,
+        }
+        let prepared: Prepared = self
+            .call("__prepareImage", serde_json::json!([url]))
+            .await?;
+        self.host
+            .fetch_image(prepared.manager, &prepared.request.to_string())
             .await
     }
 

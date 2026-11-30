@@ -7,7 +7,7 @@ use clap::{Args, Parser, Subcommand};
 use screentone_core::{
     compat::v08::{LoadOptions, V08Source},
     net::{Fixture, HttpClient, LiveClient, LiveClientConfig, Recorder, ReplayClient},
-    repo::{self, RepoUrl},
+    repo::{self, RepoUrl, SourceStore},
     runtime::HostConfig,
     source::{Cursor, SearchQuery, Source, Tag},
     state::{MemoryStore, StateStore},
@@ -63,6 +63,11 @@ struct LoadArgs {
 enum Command {
     /// List the sources in a repo.
     Repo,
+    /// Install (or update) --source from --repo into the data directory
+    /// (the same layout the app uses).
+    Install,
+    /// List installed sources.
+    Installed,
     /// Show a source's info and capabilities.
     Info,
     /// Search by title.
@@ -188,10 +193,36 @@ async fn run(cli: &Cli, http: Arc<dyn HttpClient>, data_dir: &std::path::Path) -
         return Ok(());
     }
 
+    if let Command::Install = cli.command {
+        let url = RepoUrl::parse(cli.load.repo.as_deref().context("--repo is required")?)?;
+        let id = cli.load.source.as_deref().context("--source is required")?;
+        let index = repo::fetch_index(http.as_ref(), &url).await?;
+        let entry = index
+            .sources
+            .iter()
+            .find(|s| s.id == id)
+            .with_context(|| format!("{id} is not in {}", url.as_str()))?;
+        let store = SourceStore::open(data_dir.join("sources"))?;
+        store.add_repo(&url)?;
+        let installed = store.install(http.as_ref(), &url, entry).await?;
+        println!("installed {} {}", installed.name, installed.version);
+        return Ok(());
+    }
+    if let Command::Installed = cli.command {
+        let store = SourceStore::open(data_dir.join("sources"))?;
+        if cli.json {
+            return print_json(&store.list());
+        }
+        for s in store.list() {
+            println!("{:<20} {:<10} {}  ({})", s.id, s.version, s.name, s.repo);
+        }
+        return Ok(());
+    }
+
     let source = load(cli, http, data_dir).await?;
     let json = cli.json;
     match &cli.command {
-        Command::Repo => unreachable!(),
+        Command::Repo | Command::Install | Command::Installed => unreachable!(),
         Command::Info => {
             if json {
                 return print_json(source.meta());
@@ -422,7 +453,14 @@ async fn load(
                 Some(id),
             )
         }
-        (None, None) => bail!("pass --repo URL --source ID, or --bundle FILE"),
+        (None, None) => {
+            // An installed source.
+            let id = cli.load.source.clone().context(
+                "pass --source ID (installed), --repo URL --source ID, or --bundle FILE",
+            )?;
+            let store = SourceStore::open(data_dir.join("sources"))?;
+            (store.bundle(&id)?, Some(id))
+        }
     };
     let state: Arc<dyn StateStore> = if cli.replay.is_some() {
         Arc::new(MemoryStore::new())

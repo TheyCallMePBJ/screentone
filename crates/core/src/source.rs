@@ -5,7 +5,10 @@ use std::{collections::BTreeMap, future::Future};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Result, net::HttpRequest};
+use crate::{
+    Result,
+    net::{HttpRequest, HttpResponse},
+};
 
 /// Content rating declared by the extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +146,7 @@ pub struct SearchField {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SearchQuery {
     pub title: Option<String>,
     pub included_tags: Vec<Tag>,
@@ -197,6 +201,11 @@ pub trait Source: Send + Sync {
     fn search_tags(&self) -> impl Future<Output = Result<Vec<TagSection>>> + Send;
     fn search_fields(&self) -> impl Future<Output = Result<Vec<SearchField>>> + Send;
     fn share_url(&self, manga_id: &str) -> impl Future<Output = Result<Option<String>>> + Send;
+
+    /// Fetches an image (a page or a cover) the way the source would, with
+    /// the headers its request interceptor adds. Any HTTP status is returned;
+    /// a Cloudflare challenge is [`crate::Error::Cloudflare`].
+    fn fetch_image(&self, url: &str) -> impl Future<Output = Result<HttpResponse>> + Send;
 
     /// The request to open in a webview so the user can pass a Cloudflare
     /// challenge. `None` if the source doesn't provide one.

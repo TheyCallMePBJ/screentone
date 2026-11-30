@@ -3,6 +3,8 @@
 //! Layout: `<repo>/versioning.json`, `<repo>/<id>/source.js`,
 //! `<repo>/<id>/includes/<icon>`.
 
+mod store;
+
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +14,8 @@ use crate::{
     net::{HttpClient, HttpRequest},
     source::Badge,
 };
+
+pub use store::{InstalledSource, SourceStore};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 

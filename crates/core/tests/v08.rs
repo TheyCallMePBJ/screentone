@@ -334,6 +334,24 @@ async fn interceptor_sets_headers() {
 }
 
 #[tokio::test]
+async fn images_go_through_the_interceptor() {
+    let (source, http) = site().await;
+    let res = source
+        .fetch_image("https://cdn.example.test/m1/2/1.jpg")
+        .await
+        .unwrap();
+    assert_eq!(res.status, 200);
+    assert_eq!(
+        screentone_core::images::sniff(&res.body),
+        Some("image/jpeg")
+    );
+    let req = &http.requests()[0];
+    assert_eq!(req.header("referer"), Some("https://example.test/"));
+    assert_eq!(req.header("user-agent"), Some(UA));
+    assert!(req.header("accept").unwrap().starts_with("image/"));
+}
+
+#[tokio::test]
 async fn throwing_interceptor_rejects_the_call() {
     let (source, _) = site().await;
     let err = source.manga_details("throws").await.unwrap_err();

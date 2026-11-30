@@ -61,6 +61,30 @@ impl LiveClient {
         &self.cookies
     }
 
+    /// Adds cookies taken from a webview (`Set-Cookie`-style strings such as
+    /// `cf_clearance=…; Domain=example.com; Path=/; HttpOnly`) as if `url` had
+    /// set them. Returns how many were accepted.
+    pub fn import_cookies<I, S>(&self, url: &str, cookies: I) -> Result<usize, HttpError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let url = url::Url::parse(url).map_err(|e| HttpError::Invalid(format!("{url}: {e}")))?;
+        let mut store = self.cookies.lock().expect("cookie store poisoned");
+        let mut accepted = 0;
+        for cookie in cookies {
+            let cookie = cookie.as_ref();
+            match cookie_store::RawCookie::parse(cookie.to_owned()) {
+                Ok(raw) => match store.insert_raw(&raw, &url) {
+                    Ok(_) => accepted += 1,
+                    Err(e) => tracing::debug!("rejected cookie {:?}: {e}", raw.name()),
+                },
+                Err(e) => tracing::debug!("unparseable cookie: {e}"),
+            }
+        }
+        Ok(accepted)
+    }
+
     /// Writes the cookie jar to the configured file, including session cookies.
     pub fn save_cookies(&self) -> std::io::Result<()> {
         let Some(path) = &self.cookie_file else {

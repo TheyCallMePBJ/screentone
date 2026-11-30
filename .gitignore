@@ -3,3 +3,6 @@ docs/
 # Recordings of real sites (may contain cookies/tokens). Never commit.
 /fixtures.local/
 /spikes/*/target/
+/src-tauri/gen/schemas/
+node_modules/
+/ui/dist/

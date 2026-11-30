@@ -234,6 +234,27 @@ async fn fetch(
     serde_json::to_string(&to_wire_response(response)).map_err(|e| e.to_string())
 }
 
+/// Builds the request for an image (page or cover) that the shim prepared
+/// through the source's interceptor.
+pub(crate) fn image_request(
+    request_json: &str,
+    default_ua: &str,
+) -> std::result::Result<HttpRequest, String> {
+    let mut wire: WireRequest =
+        serde_json::from_str(request_json).map_err(|e| format!("invalid request: {e}"))?;
+    if !wire
+        .headers
+        .keys()
+        .any(|k| k.eq_ignore_ascii_case("accept"))
+    {
+        wire.headers.insert(
+            "accept".into(),
+            "image/avif,image/webp,image/apng,image/*,*/*;q=0.8".into(),
+        );
+    }
+    to_http_request(wire, default_ua)
+}
+
 fn to_http_request(
     wire: WireRequest,
     default_ua: &str,

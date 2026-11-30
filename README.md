@@ -271,7 +271,8 @@ screentone/
   performance and Cloudflare behavior will differ, so test the reader and the
   Cloudflare flow on both.
 - **CI from the first commit:** a GitHub Actions matrix (`ubuntu-latest` +
-  `windows-latest`) running `cargo build`, `cargo test` and `cargo clippy`.
+  `windows-latest`) running `npm run check`, the frontend build, `cargo build`,
+  `cargo test` and `cargo clippy`.
   Add `tauri-action` later for AppImage, deb and MSI/NSIS builds.
 - **Windows testing:** cross-compiling Tauri for Windows from Linux isn't
   reliable. Use CI builds and a Windows VM.
@@ -284,10 +285,28 @@ screentone/
 
 ## Development
 
+Needs Rust 1.92+ and Node 22+. On Linux, the webview build dependencies are
+`libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev` (Debian and
+Ubuntu names). Windows needs the MSVC toolchain; WebView2 ships with Windows.
+
 ```sh
+npm install                   # once
+npm run tauri dev             # the app, with the Svelte dev server
+npm run check                 # svelte-check + TypeScript
+npm run build:ui              # build ui/dist (cargo builds of the app embed it)
 cargo test --workspace        # synthetic extensions + recorded fixtures, no network
 cargo run -p screentone-cli -- --repo <repo-url> -s <SourceId> search "query"
+cargo run -p screentone-cli -- --repo <repo-url> -s <SourceId> install
+cargo run -p screentone-cli -- installed
 ```
+
+- The CLI's `install` writes to the same data directory the app reads, so
+  sources installed from the terminal show up in the app. Once installed,
+  `-s <SourceId>` works without `--repo`.
+- `SCREENTONE_DATA_DIR=<dir>` makes the app use another data directory
+  (images are cached in `<dir>/cache`), so you can test without touching your
+  real library. In debug builds, `SCREENTONE_ROUTE=read/<source>/<manga>/<chapter>`
+  (any route from the address bar after `#/`) opens the app on that page.
 
 - `crates/core/tests/extensions/` contains hand-written test extensions in
   both bundle shapes (esbuild and browserify). `crates/core/tests/fixtures/`
@@ -333,17 +352,20 @@ cargo run -p screentone-cli -- --repo <repo-url> -s <SourceId> search "query"
       depend on live sites
 
 ### Milestone 1: reader MVP
-- [ ] Tauri 2 + Svelte shell
-- [ ] Custom protocol image serving + cache (image requests through the JS
+- [x] Tauri 2 + Svelte shell
+- [x] Custom protocol image serving + cache (image requests through the JS
       interceptor; content type sniffed from bytes)
-- [ ] Long-strip reader (windowed rendering, preloading)
-- [ ] Paged reader (left-to-right / right-to-left, single page / two-page spread)
-- [ ] Browse (streamed home sections, view more) and search UI (tags, search
+- [x] Long-strip reader (windowed rendering, preloading)
+- [x] Paged reader (left-to-right / right-to-left, single page / two-page spread)
+- [x] Browse (streamed home sections, view more) and search UI (tags, search
       fields, opaque cursors)
-- [ ] Cloudflare flow wired into the UI (from the Milestone 0 spike)
+- [ ] Cloudflare flow wired into the UI (from the Milestone 0 spike). Built,
+      but not yet tested against a live challenge on either OS
+- [x] Pulled forward from Milestone 2: add repos by URL and install, update
+      and remove sources, so there is something to browse
 
 ### Milestone 2: library + trackers
-- [ ] Add repo by URL, install/update/remove sources
+- [x] Add repo by URL, install/update/remove sources (done in Milestone 1)
 - [ ] Library with read progress and "continue reading"
 - [ ] Update checks for new chapters (re-fetch `getChapters` and diff; 0.8 has
       no `filterUpdatedManga`)

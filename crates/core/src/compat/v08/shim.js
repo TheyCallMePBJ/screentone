@@ -102,6 +102,9 @@
     return { url, method: String(req.method ?? 'GET').toUpperCase(), headers, body, cookies };
   };
 
+  // Every manager the source created, in creation order: [{ id, manager }].
+  const managers = [];
+
   App.createRequestManager = (info = {}) => {
     const requestsPerSecond = info.requestsPerSecond ?? 2.5;
     const requestTimeout = info.requestTimeout ?? 20000;
@@ -139,7 +142,22 @@
         return res;
       },
     };
+    managers.push({ id, manager });
     return manager;
+  };
+
+  // Paperback loads page images and covers with the source's request
+  // manager, so its interceptor adds the referer, UA, cookies, … the image
+  // host expects. Prefer the manager on `instance.requestManager` (the
+  // convention every source follows), else the first one created.
+  const prepareImage = async (url) => {
+    const entry = managers.find((m) => m.manager === instance.requestManager) ?? managers[0];
+    let req = App.createRequest({ url, method: 'GET' });
+    const interceptor = entry?.manager.interceptor;
+    if (interceptor && typeof interceptor.interceptRequest === 'function') {
+      req = (await interceptor.interceptRequest(req)) ?? req;
+    }
+    return { manager: entry ? entry.id : null, request: toWire(req) };
   };
 
   // ---- state ------------------------------------------------------------------
@@ -251,6 +269,7 @@
       Promise.resolve().then(() => {
         if (!instance) throw new Error('source is not loaded');
         const args = JSON.parse(argsJson);
+        if (method === '__prepareImage') return prepareImage(String(args[0]));
         if (method === 'getHomePageSections') {
           return instance.getHomePageSections((section) => {
             try { native.emit(callId, JSON.stringify(section)); }

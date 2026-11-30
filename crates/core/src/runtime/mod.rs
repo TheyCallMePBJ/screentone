@@ -23,7 +23,7 @@ use tokio::sync::{mpsc, oneshot};
 use self::alloc::{Budget, LimitedAllocator};
 use crate::{
     Error, Result,
-    net::{DEFAULT_USER_AGENT, HttpClient, RateLimiter},
+    net::{DEFAULT_USER_AGENT, HttpClient, HttpResponse, RateLimiter},
     state::StateStore,
 };
 
@@ -425,6 +425,51 @@ impl JsHost {
             })),
         };
         Ok(CallOutput { result, cloudflare })
+    }
+
+    /// Fetches an image request the shim prepared (see `natives::image_request`).
+    /// Images skip the manager's rate limit (a chapter's pages are requested
+    /// together, from a CDN) but use its timeout. Any HTTP status is returned;
+    /// a Cloudflare challenge is an error.
+    pub(crate) async fn fetch_image(
+        &self,
+        manager: Option<usize>,
+        request_json: &str,
+    ) -> Result<HttpResponse> {
+        let ua = self.shared.user_agent.lock().unwrap().clone();
+        let request = natives::image_request(request_json, &ua).map_err(|e| Error::Protocol {
+            method: "__prepareImage".into(),
+            detail: e,
+        })?;
+        let timeout = manager
+            .and_then(|m| {
+                self.shared
+                    .managers
+                    .lock()
+                    .unwrap()
+                    .get(m)
+                    .map(|s| s.timeout)
+            })
+            .unwrap_or(Duration::from_secs(30));
+        let mut attempt = 0;
+        let response = loop {
+            match self.shared.http.execute(request.clone(), timeout).await {
+                Ok(r) => break r,
+                Err(e) if e.is_retryable() && attempt < 1 => {
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        };
+        if response.is_cloudflare_challenge() {
+            self.shared.note_cloudflare(&request.url);
+            return Err(Error::Cloudflare {
+                url: request.url,
+                message: "the image host answered with a Cloudflare challenge".into(),
+            });
+        }
+        Ok(response)
     }
 
     async fn with_progress<F, R>(&self, f: F) -> Result<R>

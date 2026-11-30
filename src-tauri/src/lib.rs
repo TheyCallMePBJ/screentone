@@ -1,0 +1,90 @@
+//! screentone desktop app.
+
+mod cloudflare;
+mod commands;
+mod error;
+mod protocol;
+mod state;
+
+use std::sync::Arc;
+
+use tauri::{Manager, RunEvent};
+
+use crate::state::AppState;
+
+pub fn run() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_env("SCREENTONE_LOG").unwrap_or_else(|_| {
+                "warn,screentone=info,screentone_app=info,extension=info".into()
+            }),
+        )
+        .init();
+
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let paths = app.path();
+            // SCREENTONE_DATA_DIR keeps data and cache in one folder instead
+            // (development, or running the CLI against the app's data).
+            let (data, cache) = match std::env::var_os("SCREENTONE_DATA_DIR") {
+                Some(dir) => {
+                    let dir = std::path::PathBuf::from(dir);
+                    (dir.clone(), dir.join("cache"))
+                }
+                None => (paths.app_data_dir()?, paths.app_cache_dir()?),
+            };
+            tracing::info!(data = %data.display(), cache = %cache.display(), "starting");
+            app.manage(Arc::new(AppState::new(&data, &cache)?));
+            Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            // Debug builds: SCREENTONE_ROUTE opens a page at startup, e.g.
+            // `browse/MangaKatana` (for screenshots and quick checks).
+            #[cfg(debug_assertions)]
+            {
+                use std::sync::atomic::{AtomicBool, Ordering};
+                static DONE: AtomicBool = AtomicBool::new(false);
+                if webview.label() == "main"
+                    && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                    && let Ok(route) = std::env::var("SCREENTONE_ROUTE")
+                    && !DONE.swap(true, Ordering::Relaxed)
+                {
+                    let hash = serde_json::to_string(&format!("#/{route}")).unwrap_or_default();
+                    let _ = webview.eval(format!("location.hash = {hash}"));
+                }
+            }
+            #[cfg(not(debug_assertions))]
+            let _ = (webview, payload);
+        })
+        .register_asynchronous_uri_scheme_protocol("img", protocol::handle)
+        .invoke_handler(tauri::generate_handler![
+            commands::repos,
+            commands::repo_index,
+            commands::remove_repo,
+            commands::installed_sources,
+            commands::install_source,
+            commands::remove_source,
+            commands::source_info,
+            commands::home_sections,
+            commands::view_more,
+            commands::search_options,
+            commands::search,
+            commands::manga_details,
+            commands::chapters,
+            commands::pages,
+            commands::share_url,
+            commands::solve_cloudflare,
+            commands::image_cache_size,
+            commands::clear_image_cache,
+        ])
+        .build(tauri::generate_context!())
+        .expect("failed to build the app");
+
+    app.run(|app, event| {
+        if let RunEvent::Exit = event
+            && let Some(state) = app.try_state::<Arc<AppState>>()
+        {
+            state.save_cookies();
+        }
+    });
+}

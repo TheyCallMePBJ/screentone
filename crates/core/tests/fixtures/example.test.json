@@ -179,6 +179,18 @@
         ]
       ],
       "body": "{}"
+    },
+    {
+      "method": "GET",
+      "url": "https://cdn.example.test/m1/2/1.jpg",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "application/octet-stream"
+        ]
+      ],
+      "body_base64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA=="
     }
   ]
 }

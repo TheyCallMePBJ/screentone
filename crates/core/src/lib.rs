@@ -2,6 +2,7 @@
 
 pub mod compat;
 mod error;
+pub mod images;
 pub mod net;
 pub mod repo;
 pub mod runtime;

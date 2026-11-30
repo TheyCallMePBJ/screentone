@@ -1,0 +1,291 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { api, type Chapter } from '../../lib/api';
+  import { chapterLabel, chaptersFor } from '../../lib/chapters';
+  import { prefs } from '../../lib/prefs.svelte';
+  import { go, href } from '../../lib/router.svelte';
+  import ErrorNotice from '../../components/ErrorNotice.svelte';
+  import Spinner from '../../components/Spinner.svelte';
+  import PagedReader from './PagedReader.svelte';
+  import StripReader from './StripReader.svelte';
+
+  let { source, manga, chapter }: { source: string; manga: string; chapter: string } = $props();
+
+  /** The chapter's pages. Kept until the next chapter's arrive, so a reader
+   *  being torn down never sees them disappear. */
+  let loaded = $state<{ chapter: string; pages: string[] } | null>(null);
+  let loading = $state(true);
+  let pagesError = $state<unknown>(null);
+  let pages = $derived(loaded?.pages ?? null);
+  let chapters = $state<Chapter[]>([]);
+  let page = $state(0);
+  let showUi = $state(true);
+  let showSettings = $state(false);
+
+  let index = $derived(chapters.findIndex((c) => c.id === chapter));
+  let current = $derived(index >= 0 ? chapters[index] : null);
+  let prevChapter = $derived(index > 0 ? chapters[index - 1] : null);
+  let nextChapter = $derived(index >= 0 && index < chapters.length - 1 ? chapters[index + 1] : null);
+
+  async function loadPages() {
+    const ch = chapter;
+    loading = true;
+    pagesError = null;
+    page = 0;
+    try {
+      const result = await api.pages(source, manga, ch);
+      if (ch === chapter) loaded = { chapter: ch, pages: result };
+    } catch (e) {
+      if (ch === chapter) pagesError = e;
+    } finally {
+      if (ch === chapter) loading = false;
+    }
+  }
+
+  $effect(() => {
+    void chapter;
+    untrack(loadPages);
+  });
+
+  $effect(() => {
+    chaptersFor(source, manga).then(
+      (c) => (chapters = c),
+      () => (chapters = []),
+    );
+  });
+
+  $effect(() => {
+    document.title = current ? `${chapterLabel(current)} · screentone` : 'screentone';
+    return () => (document.title = 'screentone');
+  });
+
+  function open(c: Chapter | null) {
+    if (c) go(['read', source, manga, c.id]);
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      if (showSettings) showSettings = false;
+      else go(['manga', source, manga]);
+    } else if (e.key === 'm' && !e.ctrlKey && !e.metaKey) {
+      showUi = !showUi;
+    } else if (e.key === '[' ) {
+      open(prevChapter);
+    } else if (e.key === ']') {
+      open(nextChapter);
+    }
+  }
+</script>
+
+<svelte:window onkeydown={keydown} />
+
+<div class="reader">
+  <div class="view">
+    {#if pagesError}
+      <div class="center"><ErrorNotice error={pagesError} {source} onretry={loadPages} /></div>
+    {:else if loading || !loaded}
+      <div class="center"><Spinner label="Loading chapter…" /></div>
+    {:else if loaded.pages.length === 0}
+      <div class="center"><p class="muted">This chapter has no pages.</p></div>
+    {:else if prefs.mode === 'strip'}
+      {#key loaded}
+        <StripReader
+          {source}
+          pages={loaded.pages}
+          maxWidth={prefs.stripWidth}
+          gap={prefs.stripGap}
+          onpage={(i) => (page = i)}
+          ontap={() => (showUi = !showUi)}
+          end={endScreen}
+        />
+      {/key}
+    {:else}
+      {#key loaded}
+        <PagedReader
+          {source}
+          pages={loaded.pages}
+          direction={prefs.direction}
+          spread={prefs.spread}
+          fit={prefs.fit}
+          onpage={(i) => (page = i)}
+          ontap={() => (showUi = !showUi)}
+          onprevchapter={prevChapter ? () => open(prevChapter) : undefined}
+          onnextchapter={nextChapter ? () => open(nextChapter) : undefined}
+          end={endScreen}
+        />
+      {/key}
+    {/if}
+  </div>
+
+  {#if showUi}
+    <header class="bar">
+      <a class="btn ghost" href={href(['manga', source, manga])} title="Back (Esc)">←</a>
+      <div class="title">
+        <span class="chapter">{current ? chapterLabel(current) : ''}</span>
+        {#if pages?.length}<span class="muted small">Page {page + 1} / {pages.length}</span>{/if}
+      </div>
+      <button class="btn ghost" disabled={!prevChapter} onclick={() => open(prevChapter)} title="Previous chapter ([)">‹ Prev</button>
+      <button class="btn ghost" disabled={!nextChapter} onclick={() => open(nextChapter)} title="Next chapter (])">Next ›</button>
+      <button class="btn ghost" aria-expanded={showSettings} onclick={() => (showSettings = !showSettings)}>Settings</button>
+    </header>
+  {/if}
+
+  {#if showSettings}
+    <div class="settings" role="dialog" aria-label="Reader settings">
+      <fieldset>
+        <legend>Mode</legend>
+        <label><input type="radio" bind:group={prefs.mode} value="strip" /> Long strip</label>
+        <label><input type="radio" bind:group={prefs.mode} value="paged" /> Pages</label>
+      </fieldset>
+      {#if prefs.mode === 'paged'}
+        <fieldset>
+          <legend>Direction</legend>
+          <label><input type="radio" bind:group={prefs.direction} value="rtl" /> Right to left</label>
+          <label><input type="radio" bind:group={prefs.direction} value="ltr" /> Left to right</label>
+        </fieldset>
+        <fieldset>
+          <legend>Pages shown</legend>
+          <label><input type="radio" bind:group={prefs.spread} value="single" /> One</label>
+          <label><input type="radio" bind:group={prefs.spread} value="double" /> Two (spread)</label>
+        </fieldset>
+        <fieldset>
+          <legend>Fit</legend>
+          <label><input type="radio" bind:group={prefs.fit} value="height" /> Height</label>
+          <label><input type="radio" bind:group={prefs.fit} value="width" /> Width</label>
+          <label><input type="radio" bind:group={prefs.fit} value="original" /> Original size</label>
+        </fieldset>
+      {:else}
+        <fieldset>
+          <legend>Width</legend>
+          <label class="range">
+            <input type="range" min="400" max="2000" step="50" bind:value={prefs.stripWidth} disabled={prefs.stripWidth === 0} />
+            <span>{prefs.stripWidth ? `${prefs.stripWidth}px` : 'Full'}</span>
+          </label>
+          <label><input type="checkbox" checked={prefs.stripWidth === 0} onchange={(e) => (prefs.stripWidth = e.currentTarget.checked ? 0 : 900)} /> Full width</label>
+        </fieldset>
+        <fieldset>
+          <legend>Gap between pages</legend>
+          <label class="range">
+            <input type="range" min="0" max="40" step="2" bind:value={prefs.stripGap} />
+            <span>{prefs.stripGap}px</span>
+          </label>
+        </fieldset>
+      {/if}
+      <p class="muted small keys">Keys: ← → / Space to turn pages, [ ] for chapters, M to hide the bar, Esc to leave.</p>
+    </div>
+  {/if}
+</div>
+
+{#snippet endScreen()}
+  <div class="end-card">
+    <p class="muted">End of {current ? chapterLabel(current) : 'chapter'}</p>
+    {#if nextChapter}
+      <button class="btn primary" onclick={() => open(nextChapter)}>Next: {chapterLabel(nextChapter)}</button>
+    {:else}
+      <p>You're caught up.</p>
+    {/if}
+    <a class="btn" href={href(['manga', source, manga])}>Back to chapters</a>
+  </div>
+{/snippet}
+
+<style>
+  .reader {
+    position: fixed;
+    inset: 0;
+    background: #0c0b0e;
+    color: #ece8f1;
+    color-scheme: dark;
+    --surface: #1d1b22;
+    --surface-2: #26232d;
+    --border: #34303c;
+    --text: #ece8f1;
+    --muted: #9a94a6;
+  }
+  .view {
+    position: absolute;
+    inset: 0;
+  }
+  .center {
+    height: 100%;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+  }
+  .bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 12px;
+    background: rgb(12 11 14 / 0.88);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+  }
+  .bar .btn {
+    color: inherit;
+  }
+  .title {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0 6px;
+  }
+  .chapter {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .small {
+    font-size: 0.82rem;
+  }
+  .settings {
+    position: absolute;
+    top: 60px;
+    right: 12px;
+    width: min(340px, calc(100vw - 24px));
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    box-shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+  }
+  fieldset {
+    border: none;
+    padding: 0;
+    margin: 0 0 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  legend {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .range input {
+    flex: 1;
+  }
+  .keys {
+    margin: 0;
+  }
+  .end-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+  }
+</style>

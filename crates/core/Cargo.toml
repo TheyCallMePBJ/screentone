@@ -10,12 +10,14 @@ rust-version.workspace = true
 base64 = "0.23.1"
 cookie_store = { version = "0.22", features = ["serde_json"] }
 encoding_rs = "0.8.44"
+hex = "0.4.3"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "cookies", "gzip", "brotli", "deflate", "http2", "charset"] }
 reqwest_cookie_store = "0.10.0"
 rquickjs = { version = "0.15", features = ["futures", "parallel", "macro", "classes", "properties", "array-buffer", "allocator"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+sha2 = "0.11.2"
 thiserror = "2.0.21"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
@@ -23,4 +25,5 @@ tracing = "0.1.44"
 url = "2.5.9"
 
 [dev-dependencies]
+tempfile = "3.27.0"
 tokio = { version = "1", features = ["test-util"] }
