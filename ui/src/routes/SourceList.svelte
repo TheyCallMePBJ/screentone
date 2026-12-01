@@ -1,15 +1,27 @@
 <script lang="ts">
   import { api, iconUrl, type InstalledSource } from '../lib/api';
-  import { href } from '../lib/router.svelte';
+  import { go, href } from '../lib/router.svelte';
   import ErrorNotice from '../components/ErrorNotice.svelte';
   import Spinner from '../components/Spinner.svelte';
 
   let request = $state(api.installedSources());
   let brokenIcons = $state<Record<string, boolean>>({});
+  let query = $state('');
+
+  function searchAll(e: SubmitEvent) {
+    e.preventDefault();
+    if (query.trim()) go(['search'], { q: query.trim() });
+  }
 </script>
 
 <div class="page">
-  <div class="page-header"><h1>Browse</h1></div>
+  <div class="page-header">
+    <h1>Browse</h1>
+    <form class="search" onsubmit={searchAll}>
+      <input class="input" type="search" placeholder="Search all sources" bind:value={query} aria-label="Search all sources" />
+      <button class="btn primary" disabled={!query.trim()}>Search</button>
+    </form>
+  </div>
 
   {#await request}
     <Spinner />
@@ -48,6 +60,16 @@
 {/snippet}
 
 <style>
+  .search {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+    flex: 1;
+    max-width: 460px;
+  }
+  .search .input {
+    flex: 1;
+  }
   .sources {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));

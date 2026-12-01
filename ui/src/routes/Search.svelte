@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
+  import { recall, remember } from '../lib/pagecache';
   import { api, type Cursor, type SearchOptions, type SearchQuery, type Tag } from '../lib/api';
   import { go, href } from '../lib/router.svelte';
   import InfiniteGrid from '../components/InfiniteGrid.svelte';
@@ -19,6 +20,33 @@
   /** The `q` this page last wrote to the URL itself (not a new search). */
   let ownQ: string | null = null;
 
+  // Coming back to this search (a tab, or back from a title) restores the
+  // filters along with the results.
+  interface Saved {
+    q: string;
+    text: string;
+    tagState: Record<string, boolean>;
+    fields: Record<string, string>;
+    submitted: SearchQuery | null;
+    showFilters: boolean;
+  }
+  const formKey = (s: string) => JSON.stringify(['search-form', s]);
+  const saved = recall<Saved>(formKey(untrack(() => source)));
+  if (saved && saved.q === untrack(() => q)) {
+    text = saved.text;
+    tagState = saved.tagState;
+    fields = saved.fields;
+    submitted = saved.submitted;
+    showFilters = saved.showFilters;
+    ownQ = saved.q;
+  }
+  onDestroy(() => {
+    remember(formKey(source), {
+      q: ownQ ?? q,
+      ...$state.snapshot({ text, tagState, fields, submitted, showFilters }),
+    } satisfies Saved);
+  });
+
   async function loadOptions() {
     optionsError = null;
     try {
@@ -28,11 +56,15 @@
     }
   }
 
+  let optionsFor: string | null = null;
   $effect(() => {
-    void source;
+    // Filters belong to a source; keep them only when it's the same one.
+    if (optionsFor !== null && optionsFor !== source) {
+      tagState = {};
+      fields = {};
+    }
+    optionsFor = source;
     options = null;
-    tagState = {};
-    fields = {};
     untrack(loadOptions);
   });
 
@@ -133,7 +165,7 @@
   {/if}
 
   {#if load}
-    <InfiniteGrid {source} {load} empty="No results." />
+    <InfiniteGrid {source} {load} cacheKey={JSON.stringify(['search', source, submitted])} empty="No results." />
   {:else}
     <p class="muted">Type a title or pick filters to search.</p>
   {/if}

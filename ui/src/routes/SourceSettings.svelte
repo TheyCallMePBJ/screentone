@@ -1,6 +1,7 @@
 <script lang="ts">
   import DuiForm from '../components/DuiForm.svelte';
   import { api } from '../lib/api';
+  import { back } from '../lib/router.svelte';
 
   let { source }: { source: string } = $props();
   let name = $state('');
@@ -11,7 +12,7 @@
 
 <div class="page narrow">
   <div class="page-header">
-    <button class="btn small ghost" onclick={() => history.back()}>‹ Back</button>
+    <button class="btn small ghost" onclick={() => back(['sources'])}>‹ Back</button>
     <h1>{name || source}</h1>
   </div>
   {#key source}

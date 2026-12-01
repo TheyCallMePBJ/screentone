@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { route, href } from './lib/router.svelte';
+  import { untrack } from 'svelte';
+  import { route, href, setEntryTab } from './lib/router.svelte';
+  import SearchAll from './routes/SearchAll.svelte';
   import Browse from './routes/Browse.svelte';
   import Library from './routes/Library.svelte';
   import Manga from './routes/Manga.svelte';
@@ -13,16 +15,62 @@
 
   let p = $derived(route.path);
   let reading = $derived(p[0] === 'read' && p.length === 4);
-  let tab = $derived(
-    p.length === 0 ? 'library' : p[0] === 'updates' || p[0] === 'sources' ? p[0] : p[0] === 'manga' ? null : 'browse',
-  );
+  type Tab = 'library' | 'updates' | 'browse' | 'sources';
+  const roots: Record<Tab, string> = { library: '#/', updates: '#/updates', browse: '#/browse', sources: '#/sources' };
+  /** Each tab's last page, so switching tabs and back returns to it. */
+  let last = $state({ ...roots });
+  // A title belongs to the tab it was opened from; back/forward bring back
+  // the tab its history entry was shown under.
+  let tab = $state<Tab>('library');
+  $effect(() => {
+    const t: Tab | null =
+      p.length === 0 ? 'library' : p[0] === 'updates' || p[0] === 'sources' ? p[0] : p[0] === 'manga' || p[0] === 'read' ? null : 'browse';
+    const saved = route.entry.tab as Tab | undefined;
+    untrack(() => {
+      tab = t ?? (saved && saved in roots ? saved : tab);
+      setEntryTab(tab);
+      if (p[0] !== 'read') last[tab] = location.hash || '#/';
+    });
+  });
+  /** The tab's last page; its first page when the tab is already open. */
+  const tabHref = (t: Tab) => (t === tab ? roots[t] : last[t]);
 
-  // Scroll back to the top when moving between pages (not within the reader).
+  // Pages open at the top, or where they were left when coming back.
   let main = $state<HTMLElement>();
+  const scrolls = new Map<string, number>();
+  /** The page scroll positions are saved for. Not `location.hash`: that
+   *  changes before the page does, and scroll events in between belong to
+   *  the old page. */
+  let shownPage = location.hash;
+  /** Set while a page is being shown: scrolling then is the page changing
+   *  (or being restored), not the user. */
+  let restoring = 0;
+  let restoringNow = false;
   $effect(() => {
     void p;
-    main?.scrollTo({ top: 0 });
+    untrack(() => {
+      shownPage = location.hash;
+      restoreScroll(scrolls.get(shownPage) ?? 0);
+    });
   });
+  function restoreScroll(target: number) {
+    const id = ++restoring;
+    restoringNow = true;
+    const started = performance.now();
+    const step = () => {
+      if (id !== restoring) return;
+      // Wait (briefly) for the page to be tall enough.
+      if (!main || main.scrollHeight - main.clientHeight >= target || performance.now() - started > 1500) {
+        main?.scrollTo({ top: target });
+        // Let the scroll events this causes go by.
+        requestAnimationFrame(() => requestAnimationFrame(() => id === restoring && (restoringNow = false)));
+      } else requestAnimationFrame(step);
+    };
+    step();
+  }
+  function onscroll() {
+    if (main && !restoringNow) scrolls.set(shownPage, main.scrollTop);
+  }
 </script>
 
 {#if reading}
@@ -40,24 +88,24 @@
           {/each}
         </svg>
       </a>
-      <a class="tab" class:active={tab === 'library'} href={href([])}>
+      <a class="tab" class:active={tab === 'library'} href={tabHref('library')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 5.2l3.8-1 3.7 14.6-3.8 1z" /></svg>
         <span>Library</span>
       </a>
-      <a class="tab" class:active={tab === 'updates'} href={href(['updates'])}>
+      <a class="tab" class:active={tab === 'updates'} href={tabHref('updates')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6a6 6 0 0 0-6 6v4l-2 2h16l-2-2v-4a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0" /></svg>
         <span>Updates</span>
       </a>
-      <a class="tab" class:active={tab === 'browse'} href={href(['browse'])}>
+      <a class="tab" class:active={tab === 'browse'} href={tabHref('browse')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v6h-7zM13 13h7v6h-7z" /></svg>
         <span>Browse</span>
       </a>
-      <a class="tab" class:active={tab === 'sources'} href={href(['sources'])}>
+      <a class="tab" class:active={tab === 'sources'} href={tabHref('sources')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v3h14v-3" /></svg>
         <span>Sources</span>
       </a>
     </nav>
-    <main bind:this={main}>
+    <main bind:this={main} {onscroll}>
       {#if p.length === 0}
         <Library />
       {:else if p[0] === 'updates' && p.length === 1}
@@ -72,6 +120,8 @@
         <Browse source={p[1]} />
       {:else if p[0] === 'browse' && p[2] === 'section' && p.length === 4}
         <Section source={p[1]} section={p[3]} title={route.query.get('title') ?? ''} />
+      {:else if p[0] === 'search' && p.length === 1}
+        <SearchAll q={route.query.get('q') ?? ''} />
       {:else if p[0] === 'search' && p.length === 2}
         <Search source={p[1]} q={route.query.get('q') ?? ''} />
       {:else if p[0] === 'manga' && p.length === 3}

@@ -834,6 +834,25 @@ async fn tracked_progress_and_read_queue() {
             retried: vec![2],
         }
     );
+
+    // Chapters the tracker is already at or past (12 on "6") aren't sent;
+    // titles not on the user's lists ("5") are.
+    let on = |id: i64, manga: &str, chapter: f64| ReadAction {
+        tracker_manga_id: manga.into(),
+        ..action(id, chapter)
+    };
+    let (behind, caught_up) = screentone_core::source::split_caught_up(
+        &source,
+        vec![
+            on(1, "6", 10.0),
+            on(2, "6", 12.0),
+            on(3, "6", 13.0),
+            on(4, "5", 1.0),
+        ],
+    )
+    .await;
+    assert_eq!(caught_up, vec![1, 2]);
+    assert_eq!(behind.iter().map(|a| a.id).collect::<Vec<_>>(), vec![3, 4]);
 }
 
 // ---- host behaviour ------------------------------------------------------------------

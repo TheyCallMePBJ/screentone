@@ -312,6 +312,41 @@ pub fn reading_order(chapters: Vec<Chapter>) -> Vec<Chapter> {
     keyed.into_iter().map(|(_, c)| c).collect()
 }
 
+/// Splits queued read actions into those a tracker still needs and the ids
+/// of those it's already at or past (by the user's progress there). Those
+/// aren't sent: syncing them would only post a new activity on the tracker,
+/// or move progress back. When progress can't be read, actions are kept
+/// (the sync then reports why).
+pub async fn split_caught_up<S: Source>(
+    tracker: &S,
+    actions: Vec<ReadAction>,
+) -> (Vec<ReadAction>, Vec<i64>) {
+    let mut at: std::collections::HashMap<String, Option<f64>> = Default::default();
+    let mut behind = Vec::new();
+    let mut caught_up = Vec::new();
+    for action in actions {
+        let last = match at.get(&action.tracker_manga_id) {
+            Some(last) => *last,
+            None => {
+                let last = tracker
+                    .tracked_progress(&action.tracker_manga_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|p| p.last_read_chapter);
+                at.insert(action.tracker_manga_id.clone(), last);
+                last
+            }
+        };
+        if last.is_some_and(|c| c >= action.chapter_number) {
+            caught_up.push(action.id);
+        } else {
+            behind.push(action);
+        }
+    }
+    (behind, caught_up)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

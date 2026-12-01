@@ -166,7 +166,10 @@ MangaKatana, Anilist and MyAnimeList):
   chapter of a batch). The queue is stored in SQLite and handed to
   `processChapterReadActionQueue` about 10 s later. Discarded actions are
   done. Retried ones, and ones the tracker leaves alone, wait with a backoff
-  (1 min doubling to 6 h) and are dropped after 16 tries.
+  (1 min doubling to 6 h) and are dropped after 16 tries. Before a sync the
+  host reads the user's progress on the tracker (`getMangaProgress`) and
+  drops actions for chapters it's already at or past, so catching up locally
+  never posts activity on the tracker or moves its progress back.
 - **HTML parsing:** confirmed that content sources bundle their own cheerio.
   The host provides no parsing API.
 

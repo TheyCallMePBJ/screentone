@@ -58,7 +58,11 @@ function legacyDefaults(): Partial<Settings> | null {
 export class TitleSettings {
   overrides = $state<Partial<Settings>>({});
   loaded = $state(false);
-  values: Settings = $derived({ ...builtin, ...shared.defaults, ...this.overrides });
+  /** Computed on read, not `$derived`: instances are cached across pages, and
+   *  a derived would belong to (and go stale with) the page that made it. */
+  get values(): Settings {
+    return { ...builtin, ...shared.defaults, ...this.overrides };
+  }
   /** The values, assignable (`bind:group={s.edit.mode}` saves for this title). */
   readonly edit: Settings;
 

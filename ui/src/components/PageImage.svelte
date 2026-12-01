@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { imageFailure, imageUrl } from '../lib/api';
   import ErrorNotice from './ErrorNotice.svelte';
 
@@ -21,9 +22,16 @@
   let failure = $state<{ cloudflare: boolean; message: string } | null>(null);
   let src = $derived(imageUrl(source, url, attempt));
 
+  // Leaving the reader aborts loading images, which reports them failed.
+  let gone = false;
+  onDestroy(() => (gone = true));
+
   async function failed() {
+    if (gone) return;
+    const url = src;
     failure = { cloudflare: false, message: 'Loading…' };
-    failure = await imageFailure(src);
+    const why = await imageFailure(url);
+    if (!gone) failure = why;
   }
 
   function retry() {

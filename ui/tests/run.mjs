@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
-import { createServer } from 'vite';
+import { build, createServer, preview } from 'vite';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(DIR, '../..');
@@ -57,12 +57,12 @@ function svg(w, h, label) {
 <text x="50%" y="50%" font-size="${Math.min(w, h) / 6}" fill="#fff" text-anchor="middle" font-family="sans-serif">${label}</text></svg>`;
 }
 
-const server = await createServer({
-  configFile: path.join(ROOT, 'vite.config.ts'),
-  server: { port: 0, strictPort: false },
-  logLevel: 'warn',
-});
-await server.listen();
+// PROD=1 tests the production build (what the app ships) instead of dev mode.
+const server = process.env.PROD
+  ? (await build({ configFile: path.join(ROOT, 'vite.config.ts'), logLevel: 'warn' }),
+    await preview({ configFile: path.join(ROOT, 'vite.config.ts'), preview: { port: 0, strictPort: false }, logLevel: 'warn' }))
+  : await createServer({ configFile: path.join(ROOT, 'vite.config.ts'), server: { port: 0, strictPort: false }, logLevel: 'warn' });
+if (!process.env.PROD) await server.listen();
 const BASE = server.resolvedUrls.local[0];
 const browser = await puppeteer.launch({ executablePath: findChrome(), headless: true, args: ['--no-sandbox'] });
 
@@ -72,6 +72,8 @@ async function open(route, options = {}) {
   page.on('pageerror', (e) => check(`no page errors (${route})`, false, e.message));
   page.on('console', (m) => {
     if (m.type() === 'error' && !/502|Failed to load resource/.test(m.text())) console.log('   console:', m.text());
+    // Svelte's runtime warnings point at real bugs (stale state and the like).
+    if (m.type() === 'warn' && m.text().includes('[svelte]')) check(`no Svelte warnings (${route})`, false, `${m.text().split('\n')[0]} at ${new URL(page.url()).hash}`);
   });
   await page.setRequestInterception(true);
   page.on('request', (req) => {
@@ -159,6 +161,143 @@ await scenario('search', async () => {
   check('filters sent', JSON.stringify(last.excluded_tags) === '[{"id":"action","label":"Action"}]'
     && JSON.stringify(last.included_tags) === '[{"id":"drama","label":"Drama"}]' && last.parameters.author === 'Oda' && last.title === 'hero', JSON.stringify(last));
   await page.close();
+});
+
+await scenario('places are kept across tabs', async () => {
+  const page = await open('browse');
+  await until(async () => (await text(page, '.source .name')).length);
+  await page.click('.source');
+  await until(async () => (await text(page, 'section h2')).length === 2);
+  check('home loaded once', (await calls(page, 'home_sections')).length === 1);
+  await page.type('.search input', 'hero');
+  await page.keyboard.press('Enter');
+  await until(async () => (await page.$$('.grid .cover')).length);
+  await page.click('.bar button[aria-expanded]');
+  await (await page.$$('.tag'))[1].click();
+  await page.click('.filter-actions .btn.primary');
+  await until(async () => (await calls(page, 'search')).length >= 2);
+  await until(async () => (await page.$$('.grid .cover')).length >= 12);
+  await page.setViewport({ width: 1280, height: 420 });
+  await page.evaluate(() => document.querySelector('main').scrollTo({ top: 300 }));
+  await sleep(150);
+  const searches = (await calls(page, 'search')).length;
+
+  await page.click('nav .tab:nth-of-type(5)'); // Sources
+  await until(async () => (await hash(page)) === '#/sources');
+  await page.click('nav .tab:nth-of-type(4)'); // Browse
+  await until(async () => (await page.$$('.grid .cover')).length);
+  check('Browse tab returns to the search', (await hash(page)) === '#/search/Mock?q=hero', await hash(page));
+  check('results shown without searching again', (await calls(page, 'search')).length === searches);
+  check('filters kept', (await text(page, '.bar button[aria-expanded]'))[0] === 'Filters (1)', (await text(page, '.bar button[aria-expanded]'))[0]);
+  await until(() => page.evaluate(() => document.querySelector('main').scrollTop === 300));
+  const st = await page.evaluate(() => [document.querySelector('main').scrollTop, document.querySelector('main').scrollHeight, document.querySelector('main').clientHeight].join());
+  check('scroll position kept', st.startsWith('300,'), st);
+
+  // Into a title and back.
+  await page.click('.grid .cover');
+  await until(async () => (await hash(page)).startsWith('#/manga/'));
+  check('a title opened from Browse keeps the Browse tab', (await text(page, 'nav .tab.active'))[0] === 'Browse');
+  await sleep(100);
+  check('a newly opened title starts at the top', await page.evaluate(() => document.querySelector('main').scrollTop === 0));
+  await page.goBack();
+  await until(async () => (await hash(page)) === '#/search/Mock?q=hero');
+  await until(async () => (await page.$$('.grid .cover')).length);
+  check('back to the results without searching again', (await calls(page, 'search')).length === searches);
+
+  await page.click('.page-header a.btn'); // ← to the source's page
+  await until(async () => (await hash(page)) === '#/browse/Mock' && (await text(page, 'section h2')).length === 2);
+  check('source home not loaded again', (await calls(page, 'home_sections')).length === 1);
+  await page.click('nav .tab.active');
+  await until(async () => (await hash(page)) === '#/browse');
+  check('the open tab goes to its first page', (await hash(page)) === '#/browse');
+  await page.close();
+});
+
+await scenario('search all sources', async () => {
+  const page = await open('browse', { otherSources: ['Down', 'Empty', 'Other'], searchFails: ['Down'], searchEmpty: ['Empty'] });
+  await until(async () => (await text(page, '.source .name')).length === 4);
+  await page.type('.search input', 'hero');
+  await page.keyboard.press('Enter');
+  await until(async () => (await hash(page)) === '#/search?q=hero');
+  await until(async () => (await page.$$('section[data-source] .cover')).length === 12 && (await text(page, 'section[data-source="Down"]'))[0]?.includes('down'));
+  const searched = (await calls(page, 'search')).map((c) => c.source).sort();
+  check('every source searched', searched.join() === 'Down,Empty,Mock,Other', searched.join());
+  const order = await page.$$eval('section[data-source]', (e) => e.map((s) => s.dataset.source));
+  check('sources with no results last', order.at(-1) === 'Empty', order.join());
+  check('a failing source shows its error', (await text(page, 'section[data-source="Down"]'))[0].includes('Down is down'), (await text(page, 'section[data-source="Down"]'))[0]);
+  check('More links to that source', (await page.$eval('section[data-source="Mock"] .section-head a', (a) => a.getAttribute('href'))) === '#/search/Mock?q=hero');
+  await shot(page, 'search-all');
+  await page.click('section[data-source="Other"] .cover');
+  await until(async () => (await hash(page)).startsWith('#/manga/Other/'));
+  await page.goBack();
+  await until(async () => (await page.$$('section[data-source] .cover')).length === 12);
+  check('results shown again when coming back', (await page.$$('section[data-source] .cover')).length === 12);
+  await page.close();
+
+  const t = await open('browse', { tracker: true });
+  await until(async () => (await text(t, '.source .name')).length);
+  await t.evaluate(() => (location.hash = '#/search?q=x'));
+  await until(async () => (await calls(t, 'search')).length);
+  await sleep(200);
+  check('trackers are not searched', (await calls(t, 'search')).every((c) => c.source !== 'Tracky'));
+  await t.close();
+});
+
+await scenario('back and forward', async () => {
+  const page = await open('', { setup: [['save', 'm1']] });
+  const active = async () => (await text(page, 'nav .tab.active'))[0];
+  await until(async () => (await page.$$('.grid .cover, .library .cover, a.cover')).length);
+  await page.click('a.cover');
+  await until(async () => (await hash(page)) === '#/manga/Mock/m1');
+  check('a title from the library is under Library', (await active()) === 'Library');
+  await page.click('nav .tab:nth-of-type(5)'); // Sources
+  await until(async () => (await hash(page)) === '#/sources');
+  await until(async () => (await active()) === 'Sources');
+  check('Sources tab lit', (await active()) === 'Sources', await active());
+  await page.goBack();
+  await until(async () => (await hash(page)) === '#/manga/Mock/m1');
+  check('back to the title lights Library again', (await active()) === 'Library', await active());
+  await page.goForward();
+  await until(async () => (await hash(page)) === '#/sources');
+  check('forward lights Sources again', (await active()) === 'Sources', await active());
+  await page.goBack();
+  await until(async () => (await hash(page)) === '#/manga/Mock/m1');
+
+  // The reader: chapters replace each other; leaving goes back, not forward.
+  await until(async () => (await text(page, '.chapters li')).length);
+  await page.evaluate(() => (location.hash = '#/read/Mock/m1/c1'));
+  await until(async () => (await hash(page)) === '#/read/Mock/m1/c1');
+  await sleep(300);
+  await page.keyboard.press(']');
+  await until(async () => (await hash(page)) === '#/read/Mock/m1/c2');
+  await page.goBack();
+  await until(async () => (await hash(page)) === '#/manga/Mock/m1');
+  check('back from the reader skips the chapters read', (await hash(page)) === '#/manga/Mock/m1');
+  check('and keeps the Library tab', (await active()) === 'Library', await active());
+
+  await page.evaluate(() => (location.hash = '#/read/Mock/m1/c1'));
+  await until(async () => (await hash(page)) === '#/read/Mock/m1/c1');
+  await sleep(300);
+  await page.keyboard.press('Escape');
+  await until(async () => (await hash(page)) === '#/manga/Mock/m1');
+  await page.goBack();
+  await until(async () => (await hash(page)) !== '#/manga/Mock/m1');
+  check('after Esc, back leaves the title (not into the reader)', (await hash(page)) === '#/', await hash(page));
+  check('Library lit', (await active()) === 'Library');
+  await page.close();
+
+  // Opened straight into the reader (as from Continue reading on another
+  // page): leaving shows the title, and back goes to where it came from.
+  const r = await open('updates');
+  await r.evaluate(() => (location.hash = '#/read/Mock/m1/c1'));
+  await until(async () => (await hash(r)) === '#/read/Mock/m1/c1');
+  await sleep(300);
+  await r.click('header a.btn.ghost');
+  await until(async () => (await hash(r)) === '#/manga/Mock/m1');
+  await r.goBack();
+  await until(async () => (await hash(r)) === '#/updates');
+  check('reader opened from Updates: back after leaving returns there', (await hash(r)) === '#/updates');
+  await r.close();
 });
 
 // ---- reading (Milestone 1) ------------------------------------------------------------------
@@ -285,6 +424,41 @@ await scenario('settings per title', async () => {
   await until(isPaged);
   check('other titles get the new default', await isPaged());
   await r.close();
+
+  // Defaults of "pages": switching a title back to the long strip.
+  const d = await open('read/Mock/m1/c1', { defaultSettings: { mode: 'paged' } });
+  const dPaged = () => d.evaluate(() => !!document.querySelector('.spread'));
+  const dStrip = () => d.evaluate(() => !!document.querySelector('.scroller'));
+  const checkedModes = () => d.$$eval('.settings fieldset:first-of-type input', (e) => e.filter((i) => i.checked).map((i) => i.value));
+  await until(dPaged);
+  await clickText(d, 'header .btn', 'Settings');
+  check('default mode checked', (await checkedModes()).join() === 'paged', (await checkedModes()).join());
+  await d.click('.settings input[value=strip]');
+  await until(dStrip);
+  check('long strip chosen over a pages default', await dStrip());
+  check('one mode checked at a time', (await checkedModes()).join() === 'strip', (await checkedModes()).join());
+  await d.click('.settings input[value=paged]');
+  await until(dPaged);
+  check('and back to pages', (await checkedModes()).join() === 'paged', (await checkedModes()).join());
+  await d.close();
+
+  // A title set to pages, opened from its page, switched to the long strip.
+  const t = await open('manga/Mock/m1', {
+    defaultSettings: { direction: 'rtl', fit: 'height', mode: 'strip', spread: 'single', stripGap: 0, stripWidth: 900 },
+    titleSettings: { 'Mock/m1': { chapterOrder: 'oldest', mode: 'paged' } },
+  });
+  await until(async () => (await text(t, '.chapters li')).length);
+  await t.evaluate(() => (location.hash = '#/read/Mock/m1/c1'));
+  const tPaged = () => t.evaluate(() => !!document.querySelector('.spread'));
+  const tStrip = () => t.evaluate(() => !!document.querySelector('.scroller'));
+  const tModes = () => t.$$eval('.settings fieldset:first-of-type input', (e) => e.filter((i) => i.checked).map((i) => i.value));
+  await until(tPaged);
+  await clickText(t, 'header .btn', 'Settings');
+  await t.click('.settings input[value=strip]');
+  await until(tStrip);
+  check('a title on pages switches to the strip', await tStrip());
+  check('only the strip is checked', (await tModes()).join() === 'strip', (await tModes()).join());
+  await t.close();
 });
 
 // ---- library (Milestone 2) --------------------------------------------------------------------

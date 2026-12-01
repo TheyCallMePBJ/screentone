@@ -230,6 +230,7 @@
     image_cache_size: () => 0,
     installed_sources: () => [
       { id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false },
+      ...(opts.otherSources ?? []).map((id) => ({ id, name: `${id} Source`, version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false })),
       ...(opts.tracker ? [{ id: 'Tracky', name: 'Tracky', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 34, has_icon: false }] : []),
     ],
     source_info: () => ({
@@ -257,7 +258,9 @@
       fields: [{ id: 'author', name: 'Author', placeholder: 'Any author' }],
       tag_exclusion: true,
     }),
-    search: async ({ query, cursor }) => {
+    search: async ({ source, query, cursor }) => {
+      if (fake.searchFails?.has(source)) throw { kind: 'network', message: `${source} is down` };
+      if (fake.searchEmpty?.has(source)) return { items: [], next: null };
       const n = cursor?.page ?? 1;
       return { items: Array.from({ length: 6 }, (_, i) => tile(`s${n}-${i}`, `${query.title ?? 'tagged'} ${n}.${i}`)), next: n < 2 ? { page: n + 1 } : null };
     },
@@ -399,6 +402,8 @@
     emit,
     tracker,
     titleSettings,
+    searchFails: new Set(opts.searchFails ?? []),
+    searchEmpty: new Set(opts.searchEmpty ?? []),
     defaults: () => defaultSettings,
     sync: () => handlers.sync_trackers(),
   };

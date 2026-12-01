@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { api, type HomeSection, type SourceMeta } from '../lib/api';
   import { go, href } from '../lib/router.svelte';
+  import { forget, recall, remember } from '../lib/pagecache';
   import Cover from '../components/Cover.svelte';
   import ErrorNotice from '../components/ErrorNotice.svelte';
   import Spinner from '../components/Spinner.svelte';
@@ -15,8 +16,22 @@
   let query = $state('');
   let generation = 0;
 
-  async function load() {
+  const cacheKey = (s: string) => JSON.stringify(['home', s]);
+
+  async function load(fresh = true) {
     const gen = ++generation;
+    if (!fresh) {
+      // Shown again as it was (coming back from a title or another tab).
+      const saved = recall<{ meta: SourceMeta; sections: HomeSection[] }>(cacheKey(source));
+      if (saved) {
+        meta = saved.meta;
+        sections = saved.sections;
+        loading = false;
+        error = null;
+        return;
+      }
+    }
+    forget(cacheKey(source));
     loading = true;
     error = null;
     sections = [];
@@ -32,6 +47,7 @@
         if (i === -1) sections.push(s);
         else sections[i] = s;
       });
+      if (gen === generation && meta) remember(cacheKey(source), $state.snapshot({ meta, sections }));
     } catch (e) {
       if (gen === generation) error = e;
     } finally {
@@ -41,7 +57,7 @@
 
   $effect(() => {
     void source;
-    untrack(load);
+    untrack(() => load(false));
   });
 
   function search(e: SubmitEvent) {
@@ -56,6 +72,7 @@
     <form class="search" onsubmit={search}>
       <input class="input" type="search" placeholder="Search {meta?.name ?? ''}" bind:value={query} aria-label="Search" />
       <a class="btn" href={href(['search', source])}>Filters</a>
+      <button type="button" class="btn ghost" title="Reload this page" aria-label="Reload" disabled={loading} onclick={() => load()}>↻</button>
     </form>
   </div>
 
@@ -82,7 +99,7 @@
   {/each}
 
   {#if error}
-    <ErrorNotice {error} {source} onretry={load} />
+    <ErrorNotice {error} {source} onretry={() => load()} />
   {:else if loading}
     <Spinner label={sections.length ? 'Loading more sections…' : 'Loading…'} />
   {/if}

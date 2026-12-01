@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Cursor, MangaTile, Paged } from '../lib/api';
+  import { recall, remember } from '../lib/pagecache';
   import Cover from './Cover.svelte';
   import ErrorNotice from './ErrorNotice.svelte';
   import Spinner from './Spinner.svelte';
@@ -9,12 +10,22 @@
     source,
     load,
     empty = 'Nothing here.',
+    cacheKey,
   }: {
     source: string;
     /** Loads one page. Re-created by the parent to start over (new query). */
     load: (cursor: Cursor | null) => Promise<Paged<MangaTile>>;
     empty?: string;
+    /** Keeps what was loaded under this key (see lib/pagecache), so coming
+     *  back shows it again. Changes together with `load`. */
+    cacheKey?: string;
   } = $props();
+
+  interface Saved {
+    items: MangaTile[];
+    cursor: Cursor | null;
+    done: boolean;
+  }
 
   let items = $state<MangaTile[]>([]);
   let cursor: Cursor | null = null;
@@ -22,6 +33,7 @@
   let loading = $state(false);
   let error = $state<unknown>(null);
   let generation = 0;
+  let key: string | undefined;
   let sentinel = $state<HTMLElement>();
 
   async function more() {
@@ -39,6 +51,7 @@
       cursor = page.next;
       // Sources don't always report the end; also stop on a page with nothing new.
       done = page.next === null || fresh.length === 0;
+      if (key) remember(key, { items: $state.snapshot(items), cursor, done } satisfies Saved);
     } catch (e) {
       if (gen === generation) error = e;
     } finally {
@@ -57,11 +70,19 @@
   $effect(() => {
     void load;
     generation++;
+    key = untrack(() => cacheKey);
+    loading = false;
+    error = null;
+    const saved = key ? recall<Saved>(key) : undefined;
+    if (saved) {
+      items = saved.items;
+      cursor = saved.cursor;
+      done = saved.done;
+      return;
+    }
     items = [];
     cursor = null;
     done = false;
-    loading = false;
-    error = null;
     untrack(more);
   });
 

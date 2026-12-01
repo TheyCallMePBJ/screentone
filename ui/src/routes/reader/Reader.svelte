@@ -3,7 +3,7 @@
   import { api, type Chapter } from '../../lib/api';
   import { chapterLabel, chaptersFor } from '../../lib/chapters';
   import { titleSettings } from '../../lib/settings.svelte';
-  import { go, href } from '../../lib/router.svelte';
+  import { backTo, go, href } from '../../lib/router.svelte';
   import ErrorNotice from '../../components/ErrorNotice.svelte';
   import Spinner from '../../components/Spinner.svelte';
   import PagedReader from './PagedReader.svelte';
@@ -97,14 +97,22 @@
     return () => (document.title = 'screentone');
   });
 
+  // Moving between chapters replaces the reader's history entry, so back
+  // (or a mouse's back button) leaves the reader instead of stepping
+  // through every chapter read.
   function open(c: Chapter | null) {
-    if (c) go(['read', source, manga, c.id]);
+    if (c) go(['read', source, manga, c.id], undefined, true);
+  }
+
+  function exit(e?: MouseEvent) {
+    e?.preventDefault();
+    backTo(['manga', source, manga]);
   }
 
   function keydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       if (showSettings) showSettings = false;
-      else go(['manga', source, manga]);
+      else exit();
     } else if (e.key === 'm' && !e.ctrlKey && !e.metaKey) {
       showUi = !showUi;
     } else if (e.key === '[' ) {
@@ -159,7 +167,7 @@
 
   {#if showUi}
     <header class="bar">
-      <a class="btn ghost" href={href(['manga', source, manga])} title="Back (Esc)">←</a>
+      <a class="btn ghost" href={href(['manga', source, manga])} onclick={exit} title="Back (Esc)">←</a>
       <div class="title">
         <span class="chapter">{current ? chapterLabel(current) : ''}</span>
         {#if pages?.length}<span class="muted small">Page {page + 1} / {pages.length}</span>{/if}
@@ -231,7 +239,7 @@
     {:else}
       <p>You're caught up.</p>
     {/if}
-    <a class="btn" href={href(['manga', source, manga])}>Back to chapters</a>
+    <a class="btn" href={href(['manga', source, manga])} onclick={exit}>Back to chapters</a>
   </div>
 {/snippet}
 

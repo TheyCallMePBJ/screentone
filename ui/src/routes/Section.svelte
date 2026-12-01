@@ -17,5 +17,5 @@
     <a class="btn ghost" href={href(['browse', source])}>←</a>
     <h1>{title || section}</h1>
   </div>
-  <InfiniteGrid {source} {load} />
+  <InfiniteGrid {source} {load} cacheKey={JSON.stringify(['section', source, section])} />
 </div>

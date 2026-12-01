@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 use screentone_core::{
     form::{Form, FormAction, FormRow},
     library::{TrackerLink, now_ms},
-    source::{ReadActionOutcome, Source, TrackedProgress},
+    source::{ReadActionOutcome, Source, TrackedProgress, split_caught_up},
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -183,14 +183,39 @@ pub async fn sync(app: &AppHandle, state: &Arc<AppState>) -> AppResult<SyncSumma
     };
     let mut summary = SyncSummary::default();
     for (tracker, actions) in state.library.due_read_actions(now_ms())? {
-        let ids: Vec<i64> = actions.iter().map(|a| a.id).collect();
-        let result = match state.source(&tracker).await {
-            Ok(source) => source
-                .process_read_actions(&actions)
-                .await
-                .map_err(|e| AppError::from(e).message),
-            Err(e) => Err(e.message),
+        let source = match state.source(&tracker).await {
+            Ok(source) => source,
+            Err(e) => {
+                let ids: Vec<i64> = actions.iter().map(|a| a.id).collect();
+                summary.errors.push(format!("{tracker}: {}", e.message));
+                summary.waiting += ids.len();
+                state.library.finish_read_actions(
+                    &ids,
+                    &ReadActionOutcome::default(),
+                    Some(&e.message),
+                )?;
+                continue;
+            }
         };
+        let (behind, caught_up) = split_caught_up(source.as_ref(), actions).await;
+        if !caught_up.is_empty() {
+            summary.synced += caught_up.len();
+            let outcome = ReadActionOutcome {
+                discarded: caught_up.clone(),
+                retried: Vec::new(),
+            };
+            state
+                .library
+                .finish_read_actions(&caught_up, &outcome, None)?;
+        }
+        if behind.is_empty() {
+            continue;
+        }
+        let ids: Vec<i64> = behind.iter().map(|a| a.id).collect();
+        let result = source
+            .process_read_actions(&behind)
+            .await
+            .map_err(|e| AppError::from(e).message);
         let (outcome, error) = match result {
             Ok(outcome) => (outcome, None),
             Err(e) => {
