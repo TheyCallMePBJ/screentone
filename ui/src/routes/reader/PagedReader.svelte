@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { imageUrl } from '../../lib/api';
-  import type { Direction, Fit, Spread } from '../../lib/prefs.svelte';
+  import type { Direction, Fit, Spread } from '../../lib/settings.svelte';
   import PageImage from '../../components/PageImage.svelte';
 
   let {

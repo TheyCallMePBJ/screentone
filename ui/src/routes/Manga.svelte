@@ -6,15 +6,17 @@
   import ErrorNotice from '../components/ErrorNotice.svelte';
   import Spinner from '../components/Spinner.svelte';
   import Tracking from '../components/Tracking.svelte';
+  import { titleSettings } from '../lib/settings.svelte';
 
   let { source, manga }: { source: string; manga: string } = $props();
 
   let details = $state<Manga | null>(null);
   let detailsError = $state<unknown>(null);
-  /** Reading order; shown newest first. */
+  /** Reading order; shown in the title's chosen order. */
   let chapters = $state<Chapter[] | null>(null);
   let chaptersError = $state<unknown>(null);
-  let newestFirst = $state(true);
+  let settings = $derived(titleSettings(source, manga));
+  let newestFirst = $derived(settings.values.chapterOrder === 'newest');
   let coverFailed = $state(false);
   let saved = $state<MangaState | null>(null);
   let libraryBusy = $state(false);
@@ -192,7 +194,7 @@
     <div class="chapters-head">
       <h2>Chapters{chapters ? ` (${chapters.length})` : ''}</h2>
       {#if chapters?.length}
-        <button class="btn small ghost" onclick={() => (newestFirst = !newestFirst)}>
+        <button class="btn small ghost" onclick={() => settings.set('chapterOrder', newestFirst ? 'oldest' : 'newest')}>
           {newestFirst ? 'Newest first' : 'Oldest first'}
         </button>
         <button class="btn small ghost" onclick={() => setRead(chapters!.map((c) => c.id), !allRead)}>
@@ -203,7 +205,7 @@
     </div>
     {#if chaptersError}
       <ErrorNotice error={chaptersError} {source} onretry={() => loadChapters(true)} />
-    {:else if !chapters}
+    {:else if !chapters || !settings.loaded}
       <Spinner />
     {:else if chapters.length === 0}
       <p class="muted">No chapters.</p>

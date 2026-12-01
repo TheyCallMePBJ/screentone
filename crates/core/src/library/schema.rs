@@ -79,6 +79,16 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX tracker_queue_due ON tracker_queue (next_attempt);
     ",
+    // 3: per-title settings (chapter order, reader mode, …), as the app's
+    // JSON object of the settings changed for that title.
+    "
+    CREATE TABLE manga_settings (
+        source_id TEXT NOT NULL,
+        manga_id  TEXT NOT NULL,
+        data      TEXT NOT NULL,
+        PRIMARY KEY (source_id, manga_id)
+    );
+    ",
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {

@@ -30,6 +30,8 @@
   const stored = new Map(); // key -> [{ chapter, first_seen, is_new }] in reading order
   const progress = new Map(); // key -> Map(chapterId -> { chapter_id, page, pages, read, updated_at })
   let lastCheck = null;
+  const titleSettings = new Map(Object.entries(opts.titleSettings ?? {}).map(([k, v]) => [key(...k.split('/')), v])); // key -> partial settings
+  let defaultSettings = opts.defaultSettings ?? null;
 
   const remember = (s, m, title = '', cover = '') => {
     const k = key(s, m);
@@ -319,6 +321,14 @@
       return out.sort((a, b) => b.found_at - a.found_at).slice(0, limit);
     },
     update_status: () => ({ running: false, last_check: lastCheck }),
+    manga_settings: ({ source, manga: m }) => ({ settings: titleSettings.get(key(source, m)) ?? null, defaults: defaultSettings }),
+    set_manga_settings: ({ source, manga: m, settings }) => {
+      if (settings && Object.keys(settings).length) titleSettings.set(key(source, m), settings);
+      else titleSettings.delete(key(source, m));
+    },
+    set_default_manga_settings: ({ settings }) => {
+      defaultSettings = settings;
+    },
     check_updates: async () => {
       const titles = library();
       const failures = [];
@@ -388,6 +398,8 @@
     },
     emit,
     tracker,
+    titleSettings,
+    defaults: () => defaultSettings,
     sync: () => handlers.sync_trackers(),
   };
   window.__fake = fake;

@@ -162,3 +162,53 @@ pub async fn store_chapters(
     state.library.sync_chapters(source, manga, &chapters)?;
     Ok(chapters)
 }
+
+/// The `app_meta` key holding the settings titles start with.
+const DEFAULT_SETTINGS: &str = "default_manga_settings";
+
+#[derive(Serialize)]
+pub struct MangaSettings {
+    /// What was changed for this title (a partial settings object).
+    settings: Option<serde_json::Value>,
+    /// What titles start with, if the user picked defaults.
+    defaults: Option<serde_json::Value>,
+}
+
+#[tauri::command]
+pub async fn manga_settings(
+    state: AppStateRef<'_>,
+    source: String,
+    manga: String,
+) -> AppResult<MangaSettings> {
+    let defaults = state
+        .library
+        .meta(DEFAULT_SETTINGS)?
+        .and_then(|s| serde_json::from_str(&s).ok());
+    Ok(MangaSettings {
+        settings: state.library.manga_settings(&source, &manga)?,
+        defaults,
+    })
+}
+
+/// Stores what was changed for a title; null or `{}` resets it to the defaults.
+#[tauri::command]
+pub async fn set_manga_settings(
+    state: AppStateRef<'_>,
+    source: String,
+    manga: String,
+    settings: Option<serde_json::Value>,
+) -> AppResult<()> {
+    Ok(state
+        .library
+        .set_manga_settings(&source, &manga, settings.as_ref())?)
+}
+
+#[tauri::command]
+pub async fn set_default_manga_settings(
+    state: AppStateRef<'_>,
+    settings: serde_json::Value,
+) -> AppResult<()> {
+    Ok(state
+        .library
+        .set_meta(DEFAULT_SETTINGS, &settings.to_string())?)
+}

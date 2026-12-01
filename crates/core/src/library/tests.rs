@@ -370,3 +370,17 @@ fn tracker_actions_give_up_eventually() {
     assert!(l.due_read_actions(now_ms() + MAX_WAIT).unwrap().is_empty());
     assert_eq!(l.tracker_links("S", "m").unwrap()[0].pending, 0);
 }
+
+#[test]
+fn manga_settings_are_per_title() {
+    let l = lib();
+    assert_eq!(l.manga_settings("S", "a").unwrap(), None);
+    let v = serde_json::json!({ "mode": "paged", "chapterOrder": "oldest" });
+    l.set_manga_settings("S", "a", Some(&v)).unwrap();
+    assert_eq!(l.manga_settings("S", "a").unwrap(), Some(v));
+    assert_eq!(l.manga_settings("S", "b").unwrap(), None);
+    // An empty object forgets them.
+    l.set_manga_settings("S", "a", Some(&serde_json::json!({})))
+        .unwrap();
+    assert_eq!(l.manga_settings("S", "a").unwrap(), None);
+}

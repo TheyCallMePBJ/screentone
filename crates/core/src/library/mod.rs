@@ -157,6 +157,44 @@ impl Library {
         Ok(())
     }
 
+    // ---- per-title settings ---------------------------------------------------
+
+    /// The settings changed for a title (a JSON object the app defines), if any.
+    pub fn manga_settings(&self, source: &str, manga: &str) -> Result<Option<serde_json::Value>> {
+        let data: Option<String> = self
+            .db()
+            .query_row(
+                "SELECT data FROM manga_settings WHERE source_id = ?1 AND manga_id = ?2",
+                params![source, manga],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(data.map(|d| serde_json::from_str(&d)).transpose()?)
+    }
+
+    /// Stores a title's settings; `None` or an empty object forgets them
+    /// (the title follows the defaults again).
+    pub fn set_manga_settings(
+        &self,
+        source: &str,
+        manga: &str,
+        settings: Option<&serde_json::Value>,
+    ) -> Result<()> {
+        let db = self.db();
+        match settings.filter(|v| v.as_object().is_none_or(|o| !o.is_empty())) {
+            Some(v) => db.execute(
+                "INSERT INTO manga_settings (source_id, manga_id, data) VALUES (?1, ?2, ?3)
+                 ON CONFLICT DO UPDATE SET data = excluded.data",
+                params![source, manga, v.to_string()],
+            )?,
+            None => db.execute(
+                "DELETE FROM manga_settings WHERE source_id = ?1 AND manga_id = ?2",
+                params![source, manga],
+            )?,
+        };
+        Ok(())
+    }
+
     // ---- titles ----------------------------------------------------------------
 
     /// Records a title (or refreshes its title and cover). Returns true if it

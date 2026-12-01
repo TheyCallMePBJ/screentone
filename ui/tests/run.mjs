@@ -233,7 +233,58 @@ await scenario('paged reader', async () => {
   await page.keyboard.press('ArrowLeft');
   await sleep(300);
   check('paging past the end opens the next chapter', (await hash(page)) === '#/read/Mock/m1/c4');
+  check('old app-wide reader settings become the defaults', (await page.evaluate(() => window.__fake.defaults()))?.mode === 'paged');
   await page.close();
+});
+
+await scenario('settings per title', async () => {
+  const page = await open('manga/Mock/m1');
+  const order = async () => (await text(page, '.chapters-head button'))[0];
+  const first = async () => page.$eval('.chapters li', (li) => li.textContent);
+  await until(async () => (await order()) === 'Newest first');
+  check('newest first by default', (await first()).includes('Chapter 5'));
+  await clickText(page, '.chapters-head button', 'Newest first');
+  await until(async () => (await order()) === 'Oldest first');
+  check('order flips', (await first()).includes('Chapter 1'));
+  check(
+    'order saved for the title',
+    (await page.evaluate(() => window.__fake.titleSettings.get('Mock\u0000m1')))?.chapterOrder === 'oldest',
+  );
+  await page.evaluate(() => (location.hash = '#/manga/Mock/m2'));
+  await until(async () => (await text(page, 'h1'))[0] === 'Manga m2' && (await order()));
+  check('another title keeps the default order', (await order()) === 'Newest first');
+  await page.close();
+
+  const again = await open('manga/Mock/m1', { titleSettings: { 'Mock/m1': { chapterOrder: 'oldest' } } });
+  await until(async () => (await text(again, '.chapters li')).length);
+  check('saved order used when the title opens', (await text(again, '.chapters-head button'))[0] === 'Oldest first');
+  check('saved order applied straight away', (await again.$eval('.chapters li', (li) => li.textContent)).includes('Chapter 1'));
+  await again.close();
+
+  const r = await open('read/Mock/m1/c1');
+  const isPaged = () => r.evaluate(() => !!document.querySelector('.spread'));
+  const isStrip = () => r.evaluate(() => !!document.querySelector('.scroller'));
+  await until(isStrip);
+  await clickText(r, 'header .btn', 'Settings');
+  check('reader starts on the defaults', (await text(r, '.scope span'))[0] === 'Using the defaults.');
+  await r.click('.settings input[value=paged]');
+  await until(isPaged);
+  check('reader mode saved for the title', (await r.evaluate(() => window.__fake.titleSettings.get('Mock\u0000m1')))?.mode === 'paged');
+  check('says the settings are the title\'s', (await text(r, '.scope span'))[0] === 'Set for this title.');
+  await r.evaluate(() => (location.hash = '#/read/Mock/m2/c1'));
+  await until(isStrip);
+  check('another title reads with the defaults', !(await isPaged()));
+  await r.evaluate(() => (location.hash = '#/read/Mock/m1/c1'));
+  await until(isPaged);
+  check('back to the first title: its mode again', await isPaged());
+  await clickText(r, '.scope .btn', 'Use for all titles');
+  await until(async () => (await r.evaluate(() => window.__fake.defaults()))?.mode === 'paged');
+  check('used for all titles: defaults saved', (await r.evaluate(() => window.__fake.defaults()))?.mode === 'paged');
+  check('and the title follows the defaults again', !(await r.evaluate(() => window.__fake.titleSettings.get('Mock\u0000m1')?.mode)));
+  await r.evaluate(() => (location.hash = '#/read/Mock/m2/c1'));
+  await until(isPaged);
+  check('other titles get the new default', await isPaged());
+  await r.close();
 });
 
 // ---- library (Milestone 2) --------------------------------------------------------------------

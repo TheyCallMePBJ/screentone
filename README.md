@@ -229,7 +229,9 @@ Images are where performance is won or lost:
 ### Storage
 - **SQLite** (`rusqlite`, bundled) in `library.db`: the library, stored
   chapter lists, read progress, extension state (the 0.8 state manager),
-  tracker links and the pending tracker read-action queue.
+  tracker links, the pending tracker read-action queue, and per-title
+  settings (chapter order, reader mode/direction/fit/…; a title stores only
+  what was changed for it and otherwise follows the defaults).
   Installed repos and sources stay in `sources/sources.json` next to the
   bundles.
 - Secrets from the state manager's `keychain` (OAuth tokens) are stored

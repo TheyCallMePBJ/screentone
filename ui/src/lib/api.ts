@@ -352,6 +352,12 @@ export const api = {
   updates: (limit: number) => invoke<UpdateEntry[]>('updates', { limit }),
   checkUpdates: () => invoke<CheckSummary>('check_updates'),
   updateStatus: () => invoke<UpdateStatus>('update_status'),
+  /** What was changed for a title, and the defaults (both partial; see lib/settings). */
+  mangaSettings: (source: string, manga: string) =>
+    invoke<{ settings: unknown; defaults: unknown }>('manga_settings', { source, manga }),
+  setMangaSettings: (source: string, manga: string, settings: object | null) =>
+    invoke<void>('set_manga_settings', { source, manga, settings }),
+  setDefaultMangaSettings: (settings: object) => invoke<void>('set_default_manga_settings', { settings }),
 
   sourceMenu: (source: string) => invoke<Form>('source_menu', { source }),
   progressForm: (tracker: string, trackerManga: string) =>

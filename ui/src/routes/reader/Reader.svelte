@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { api, type Chapter } from '../../lib/api';
   import { chapterLabel, chaptersFor } from '../../lib/chapters';
-  import { prefs } from '../../lib/prefs.svelte';
+  import { titleSettings } from '../../lib/settings.svelte';
   import { go, href } from '../../lib/router.svelte';
   import ErrorNotice from '../../components/ErrorNotice.svelte';
   import Spinner from '../../components/Spinner.svelte';
@@ -21,6 +21,9 @@
   let page = $state(0);
   let showUi = $state(true);
   let showSettings = $state(false);
+  // Reader settings are per title.
+  let settings = $derived(titleSettings(source, manga));
+  let prefs = $derived(settings.edit);
 
   let index = $derived(chapters.findIndex((c) => c.id === chapter));
   let current = $derived(index >= 0 ? chapters[index] : null);
@@ -118,7 +121,7 @@
   <div class="view">
     {#if pagesError}
       <div class="center"><ErrorNotice error={pagesError} {source} onretry={loadPages} /></div>
-    {:else if loading || !loaded}
+    {:else if loading || !loaded || !settings.loaded}
       <div class="center"><Spinner label="Loading chapter…" /></div>
     {:else if loaded.pages.length === 0}
       <div class="center"><p class="muted">This chapter has no pages.</p></div>
@@ -208,6 +211,13 @@
           </label>
         </fieldset>
       {/if}
+      <div class="scope">
+        <span class="muted small">{settings.readerChanged ? 'Set for this title.' : 'Using the defaults.'}</span>
+        {#if settings.readerChanged}
+          <button class="btn small ghost" onclick={() => settings.resetReader()}>Reset to defaults</button>
+          <button class="btn small" onclick={() => settings.useForAll()}>Use for all titles</button>
+        {/if}
+      </div>
       <p class="muted small keys">Keys: ← → / Space to turn pages, [ ] for chapters, M to hide the bar, Esc to leave.</p>
     </div>
   {/if}
@@ -226,6 +236,15 @@
 {/snippet}
 
 <style>
+  .scope {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .scope span {
+    flex: 1;
+  }
   .reader {
     position: fixed;
     inset: 0;
