@@ -3,7 +3,8 @@ use serde::Serialize;
 /// Errors as the frontend sees them: `{ kind, message, url? }`.
 #[derive(Debug, Serialize)]
 pub struct AppError {
-    /// `cloudflare`, `unsupported`, `timeout`, `extension` or `other`.
+    /// `cloudflare`, `unsupported`, `timeout`, `extension`, `cancelled` or
+    /// `other`.
     pub kind: &'static str,
     pub message: String,
     /// For `cloudflare`: the URL that was challenged.

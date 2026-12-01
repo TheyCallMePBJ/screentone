@@ -3662,6 +3662,7 @@ dependencies = [
  "chacha20poly1305",
  "cookie_store",
  "encoding_rs",
+ "getrandom 0.4.3",
  "hex",
  "keyring",
  "reqwest",

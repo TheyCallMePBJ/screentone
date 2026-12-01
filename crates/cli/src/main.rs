@@ -107,6 +107,12 @@ enum Command {
     Pages { manga: String, chapter: String },
     /// The request to open in a browser to pass a Cloudflare challenge.
     Cloudflare,
+    /// The source's settings menu, as JSON.
+    Menu {
+        /// Open this navigation button of the menu instead.
+        #[arg(long)]
+        open: Option<String>,
+    },
 }
 
 #[tokio::main]
@@ -428,6 +434,21 @@ async fn run(cli: &Cli, http: Arc<dyn HttpClient>, data_dir: &std::path::Path) -
                 source.meta().id
             ),
         },
+        Command::Menu { open } => {
+            let menu = source.source_menu().await?;
+            match open {
+                None => print_json(&menu)?,
+                Some(row) => {
+                    let form = source
+                        .form_action(
+                            menu.handle,
+                            &screentone_core::form::FormAction::Open { row: row.clone() },
+                        )
+                        .await?;
+                    print_json(&form)?
+                }
+            }
+        }
     }
     Ok(())
 }

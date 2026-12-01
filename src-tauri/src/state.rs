@@ -33,6 +33,10 @@ pub struct AppState {
     pub library: Arc<Library>,
     /// Held while an update check runs.
     pub update_lock: tokio::sync::Mutex<()>,
+    /// Held while trackers sync.
+    pub tracker_lock: tokio::sync::Mutex<()>,
+    /// Wakes the tracker syncer after chapters are queued.
+    pub tracker_kick: tokio::sync::Notify,
     /// Loaded sources. A cell per id, so a source loads once even if several
     /// commands ask for it at the same time.
     loaded: Mutex<HashMap<String, Arc<OnceCell<Arc<V08Source>>>>>,
@@ -73,6 +77,8 @@ impl AppState {
             images: ImageCache::open(cache_dir.join("images"), IMAGE_CACHE_BYTES)?,
             library: Arc::new(library),
             update_lock: tokio::sync::Mutex::new(()),
+            tracker_lock: tokio::sync::Mutex::new(()),
+            tracker_kick: tokio::sync::Notify::new(),
             loaded: Mutex::default(),
             user_agents: Mutex::new(user_agents),
             user_agents_file,

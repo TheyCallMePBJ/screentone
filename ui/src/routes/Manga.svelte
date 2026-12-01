@@ -5,6 +5,7 @@
   import { href } from '../lib/router.svelte';
   import ErrorNotice from '../components/ErrorNotice.svelte';
   import Spinner from '../components/Spinner.svelte';
+  import Tracking from '../components/Tracking.svelte';
 
   let { source, manga }: { source: string; manga: string } = $props();
 
@@ -184,6 +185,7 @@
         {/each}
       </div>
     </div>
+    <Tracking {source} {manga} title={details.titles[0] ?? manga} cover={details.image} />
   {/if}
 
   <section class="chapters">

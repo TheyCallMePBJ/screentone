@@ -98,9 +98,138 @@
     for (const l of listeners) if (l.event === event) internals.callbacks.get(l.id)?.({ event, id: 0, payload });
   };
 
+  // ---- a tracker ("Tracky", with `tracker: true`), its forms and sync queue ----------------
+  const tracker = {
+    loggedIn: false,
+    lists: ['reading'],
+    remote: new Map([['t1', { chapter: 3, status: 'CURRENT' }]]), // tracker manga id -> progress
+    links: new Map(), // key(source, manga) -> [link]
+    queue: [], // { tracker_id, tracker_manga_id, source_id, manga_id, chapter_id, number }
+    submitted: null,
+  };
+  const forms = new Map(); // handle -> { kind, mangaId?, edits }
+  let nextHandle = 1;
+  const openForm = (kind, extra = {}) => {
+    const handle = nextHandle++;
+    forms.set(handle, { kind, edits: {}, ...extra });
+    return render(handle);
+  };
+  const STATUS = [{ value: 'CURRENT', label: 'Reading' }, { value: 'COMPLETED', label: 'Completed' }];
+  const render = (handle) => {
+    const f = forms.get(handle);
+    if (!f) throw { kind: 'extension', message: 'this form was closed; open it again' };
+    const v = (id, value) => (id in f.edits ? f.edits[id] : value);
+    let sections;
+    if (f.kind === 'menu') {
+      sections = [{ id: 'sourceMenu', header: 'Source Menu', footer: null, rows: tracker.loggedIn
+        ? [{ kind: 'navigation_button', id: 'settings', label: 'Tracker Settings' },
+           { kind: 'label', id: 'user', label: 'Logged-in as', value: 'tester' },
+           { kind: 'button', id: 'logout', label: 'Logout' }]
+        : [{ kind: 'navigation_button', id: 'settings', label: 'Tracker Settings' },
+           { kind: 'oauth', id: 'login', label: 'Login with Tracky', oauth: { authorize_endpoint: 'https://tracky.test/authorize', client_id: 'c', redirect_uri: 'paperback://tracky', scopes: [], response_type: { type: 'pkce', token_endpoint: 'https://tracky.test/token', pkce_code_length: 64, pkce_code_method: 'plain', form_encode_grant: true } } }] }];
+    } else if (f.kind === 'settings') {
+      sections = [{ id: 'prefs', header: 'Status Settings', footer: null, rows: [
+        { kind: 'select', id: 'lists', label: 'Lists', multi: true, value: tracker.lists, options: [{ value: 'reading', label: 'Reading' }, { value: 'completed', label: 'Completed' }, { value: 'dropped', label: 'Dropped' }] },
+      ] }];
+    } else {
+      const remote = tracker.remote.get(f.mangaId) ?? { chapter: 0, status: 'CURRENT' };
+      sections = [
+        { id: 'user', header: null, footer: null, rows: [{ kind: 'header', id: 'header', title: 'tester', subtitle: null, image_url: 'https://cdn.test/avatar.png?w=100&h=100' }] },
+        { id: 'status', header: 'Manga Status', footer: null, rows: [{ kind: 'select', id: 'status', label: 'Status', multi: false, value: v('status', [remote.status]), options: STATUS }] },
+        { id: 'progress', header: 'Progress', footer: 'Your progress on Tracky', rows: [
+          { kind: 'stepper', id: 'chapter', label: 'Chapter', value: v('chapter', remote.chapter), min: 0, max: null, step: 1 },
+          { kind: 'switch', id: 'private', label: 'Private', value: v('private', false) },
+          { kind: 'input', id: 'notes', label: 'Notes', secure: false, value: v('notes', '') },
+        ] },
+      ];
+    }
+    return { handle, submittable: f.kind === 'progress', sections };
+  };
+  const links = (s, m) => (tracker.links.get(key(s, m)) ?? []).map((l) => ({
+    ...l, pending: tracker.queue.filter((q) => q.source_id === s && q.manga_id === m && q.tracker_id === l.tracker_id).length, last_error: null,
+  }));
+  const queueRead = (s, m, ids) => {
+    const list = (stored.get(key(s, m)) ?? []).map((x) => x.chapter);
+    const furthest = list.filter((c) => ids.includes(c.id)).at(-1);
+    if (!furthest) return;
+    for (const l of tracker.links.get(key(s, m)) ?? []) {
+      tracker.queue = tracker.queue.filter((q) => !(q.tracker_id === l.tracker_id && q.source_id === s && q.manga_id === m && q.chapter_id === furthest.id));
+      tracker.queue.push({ tracker_id: l.tracker_id, tracker_manga_id: l.tracker_manga_id, source_id: s, manga_id: m, chapter_id: furthest.id, number: furthest.number });
+    }
+  };
+
+  const trackerHandlers = {
+    source_menu: () => openForm('menu'),
+    progress_form: ({ trackerManga }) => openForm('progress', { mangaId: trackerManga }),
+    form_action: async ({ handle, action }) => {
+      await delay(20);
+      const f = forms.get(handle);
+      if (!f) throw { kind: 'extension', message: 'this form was closed; open it again' };
+      switch (action.type) {
+        case 'render': if (action.reload) f.edits = {}; return render(handle);
+        case 'set':
+          if (action.row === 'lists') tracker.lists = action.value;
+          else f.edits[action.row] = action.value;
+          return render(handle);
+        case 'tap': if (action.row === 'logout') tracker.loggedIn = false; return render(handle);
+        case 'open': return openForm('settings');
+        case 'submit': {
+          const r = render(handle);
+          const values = {};
+          for (const row of r.sections.flatMap((x) => x.rows)) if ('value' in row && row.kind !== 'label') values[row.id] = row.value;
+          tracker.submitted = values;
+          tracker.remote.set(f.mangaId, { chapter: values.chapter, status: values.status[0] });
+          return null;
+        }
+        case 'close': forms.delete(handle); return null;
+      }
+      throw { kind: 'other', message: `bad action ${action.type}` };
+    },
+    oauth_login: async ({ handle }) => {
+      await delay(50);
+      tracker.loggedIn = true;
+      return render(handle);
+    },
+    tracker_links: ({ source, manga: m }) => links(source, m),
+    link_tracker: ({ source, manga: m, title, cover, tracker: t, trackerManga, trackerTitle }) => {
+      remember(source, m, title, cover);
+      if (!stored.get(key(source, m))?.length) sync(source, m, sourceChapters());
+      const list = (tracker.links.get(key(source, m)) ?? []).filter((l) => l.tracker_id !== t);
+      list.push({ tracker_id: t, tracker_manga_id: trackerManga, title: trackerTitle, linked_at: now() });
+      tracker.links.set(key(source, m), list);
+      return links(source, m);
+    },
+    unlink_tracker: ({ source, manga: m, tracker: t }) => {
+      tracker.links.set(key(source, m), (tracker.links.get(key(source, m)) ?? []).filter((l) => l.tracker_id !== t));
+      tracker.queue = tracker.queue.filter((q) => !(q.tracker_id === t && q.source_id === source && q.manga_id === m));
+      return links(source, m);
+    },
+    tracked_progress: ({ trackerManga }) => {
+      const r = tracker.remote.get(trackerManga);
+      return r ? { last_read_chapter: r.chapter, last_read_volume: null, list: STATUS.find((x) => x.value === r.status)?.label ?? r.status, last_read_at: null, rating: null } : null;
+    },
+    sync_trackers: () => {
+      const synced = tracker.queue.length;
+      for (const q of tracker.queue) {
+        const r = tracker.remote.get(q.tracker_manga_id) ?? { chapter: 0, status: 'CURRENT' };
+        tracker.remote.set(q.tracker_manga_id, { ...r, chapter: Math.max(r.chapter, q.number) });
+      }
+      tracker.queue = [];
+      emit('trackers-synced', null);
+      return { synced, waiting: 0, errors: [], skipped: false };
+    },
+  };
+
   // ---- commands ---------------------------------------------------------------------
   const handlers = {
-    installed_sources: () => [{ id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false }],
+    ...trackerHandlers,
+    repos: () => ['https://r.test'],
+    repo_index: () => ({ buildTime: null, sources: [] }),
+    image_cache_size: () => 0,
+    installed_sources: () => [
+      { id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false },
+      ...(opts.tracker ? [{ id: 'Tracky', name: 'Tracky', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 34, has_icon: false }] : []),
+    ],
     source_info: () => ({
       id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', icon: '', website_base_url: 'https://mock.test',
       author_website: null, language: null, content_rating: 'EVERYONE', badges: [], intents: 5,
@@ -164,6 +293,7 @@
       const old = pr.get(chapter);
       pr.set(chapter, { chapter_id: chapter, page, pages, read: !!old?.read || (pages > 0 && page + 1 >= pages), updated_at: now() });
       manga.get(key(source, m)).last_read_at = now();
+      if (!old?.read && pr.get(chapter).read) queueRead(source, m, [chapter]);
       return null;
     },
     set_read: ({ source, manga: m, chapters, read }) => {
@@ -173,6 +303,7 @@
         const old = pr.get(id);
         pr.set(id, { chapter_id: id, page: read ? (old?.page ?? 0) : 0, pages: old?.pages ?? 0, read, updated_at: old?.updated_at ?? 0 });
       }
+      if (read) queueRead(source, m, chapters);
       return null;
     },
     updates: ({ limit }) => {
@@ -256,6 +387,8 @@
       handlers.save_progress({ source: 'Mock', manga: m, chapter, page, pages });
     },
     emit,
+    tracker,
+    sync: () => handlers.sync_trackers(),
   };
   window.__fake = fake;
   for (const step of opts.setup ?? []) fake[step[0]](...step.slice(1));

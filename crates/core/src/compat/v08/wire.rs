@@ -335,6 +335,33 @@ impl From<Chapter> for source::Chapter {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MangaProgress {
+    #[serde(default, deserialize_with = "lenient_f64")]
+    last_read_chapter_number: Option<f64>,
+    #[serde(default, deserialize_with = "lenient_f64")]
+    last_read_volume_number: Option<f64>,
+    #[serde(default, deserialize_with = "lenient_opt_string")]
+    tracked_list_name: Option<String>,
+    #[serde(default, deserialize_with = "lenient_opt_string")]
+    last_read_time: Option<String>,
+    #[serde(default, deserialize_with = "lenient_f64")]
+    user_rating: Option<f64>,
+}
+
+impl From<MangaProgress> for source::TrackedProgress {
+    fn from(p: MangaProgress) -> Self {
+        Self {
+            last_read_chapter: p.last_read_chapter_number.unwrap_or(0.0),
+            last_read_volume: p.last_read_volume_number.filter(|v| *v != 0.0),
+            list: p.tracked_list_name.filter(|s| !s.is_empty()),
+            last_read_at: p.last_read_time,
+            rating: p.user_rating,
+        }
+    }
+}
+
+#[derive(Deserialize)]
 pub struct ChapterDetails {
     #[serde(default, deserialize_with = "lenient_vec")]
     pub pages: Vec<String>,

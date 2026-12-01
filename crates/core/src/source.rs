@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Result,
+    form::{Form, FormAction},
     net::{HttpRequest, HttpResponse},
 };
 
@@ -167,6 +168,43 @@ impl SearchQuery {
     }
 }
 
+/// A tracker's view of a title (MyAnimeList, Anilist, …).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackedProgress {
+    pub last_read_chapter: f64,
+    pub last_read_volume: Option<f64>,
+    /// The user's list ("Reading", "Completed", …).
+    pub list: Option<String>,
+    /// RFC 3339 timestamp.
+    pub last_read_at: Option<String>,
+    pub rating: Option<f64>,
+}
+
+/// "This chapter was read", queued for a tracker.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadAction {
+    /// The host's id for the action.
+    pub id: i64,
+    pub tracker_manga_id: String,
+    pub source_id: String,
+    pub source_manga_id: String,
+    pub source_chapter_id: String,
+    pub chapter_number: f64,
+    pub volume_number: Option<f64>,
+    /// Milliseconds since the Unix epoch.
+    pub read_at: i64,
+}
+
+/// What a tracker did with queued [`ReadAction`]s, by id. Actions in
+/// neither list were left alone and stay queued.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadActionOutcome {
+    /// Done (synced, or not needed): drop them.
+    pub discarded: Vec<i64>,
+    /// Failed: try again later.
+    pub retried: Vec<i64>,
+}
+
 /// A content source (anything that provides manga and chapters).
 ///
 /// Methods that a source doesn't implement return [`crate::Error::Unsupported`];
@@ -211,6 +249,31 @@ pub trait Source: Send + Sync {
     /// challenge. `None` if the source doesn't provide one.
     fn cloudflare_bypass_request(&self)
     -> impl Future<Output = Result<Option<HttpRequest>>> + Send;
+
+    /// The source's settings and account menu.
+    fn source_menu(&self) -> impl Future<Output = Result<Form>> + Send;
+    /// Acts on a form from [`Source::source_menu`] or
+    /// [`Source::progress_form`]. Returns the form rendered again (or the
+    /// opened form, for [`FormAction::Open`]); `None` after a submit or close.
+    fn form_action(
+        &self,
+        handle: u64,
+        action: &FormAction,
+    ) -> impl Future<Output = Result<Option<Form>>> + Send;
+
+    /// Trackers: the user's progress on one of the tracker's titles. `None`
+    /// if it isn't on their lists.
+    fn tracked_progress(
+        &self,
+        manga_id: &str,
+    ) -> impl Future<Output = Result<Option<TrackedProgress>>> + Send;
+    /// Trackers: a form for editing the user's progress on a title.
+    fn progress_form(&self, manga_id: &str) -> impl Future<Output = Result<Form>> + Send;
+    /// Trackers: syncs queued read actions.
+    fn process_read_actions(
+        &self,
+        actions: &[ReadAction],
+    ) -> impl Future<Output = Result<ReadActionOutcome>> + Send;
 }
 
 /// Sorts chapters into reading order (first to latest).

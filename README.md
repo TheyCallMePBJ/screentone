@@ -87,32 +87,30 @@ only talks to version-neutral traits. There are two kinds of extension:
 content sources and trackers.
 
 ```rust
-// Sketch, not a final API
+// Abridged; see crates/core/src/source.rs
 trait Source {
-    fn capabilities(&self) -> Capabilities; // from methods present, not just `intents`
-    async fn search(&self, query: SearchQuery, cursor: Option<Cursor>) -> Result<Page<MangaTile>>;
+    fn meta(&self) -> &SourceMeta; // capabilities come from methods present, not just `intents`
+    async fn search(&self, query: &SearchQuery, cursor: Option<&Cursor>) -> Result<Page<MangaTile>>;
     async fn manga_details(&self, id: &str) -> Result<Manga>;
     async fn chapters(&self, manga_id: &str) -> Result<Vec<Chapter>>;
-    async fn pages(&self, manga_id: &str, chapter_id: &str) -> Result<Vec<PageRef>>;
+    async fn pages(&self, manga_id: &str, chapter_id: &str) -> Result<Vec<String>>;
     async fn home_sections(&self, on_section: impl FnMut(HomeSection)) -> Result<()>; // streams
-    async fn view_more(&self, section_id: &str, cursor: Option<Cursor>) -> Result<Page<MangaTile>>;
-    async fn cloudflare_bypass_request(&self) -> Result<Option<Request>>;
-    async fn settings_form(&self) -> Result<Option<Form>>;
-    // ...
-}
-
-trait Tracker {
-    async fn search(&self, query: SearchQuery, cursor: Option<Cursor>) -> Result<Page<MangaTile>>;
-    async fn progress(&self, tracker_manga_id: &str) -> Result<Option<Progress>>;
-    async fn progress_form(&self, tracker_manga_id: &str) -> Result<Form>;
-    async fn sync(&self, queue: &mut dyn ReadActionQueue) -> Result<()>;
-    async fn settings_form(&self) -> Result<Option<Form>>;
+    async fn view_more(&self, section_id: &str, cursor: Option<&Cursor>) -> Result<Page<MangaTile>>;
+    async fn cloudflare_bypass_request(&self) -> Result<Option<HttpRequest>>;
+    // Forms (settings, logins, tracker progress)
+    async fn source_menu(&self) -> Result<Form>;
+    async fn form_action(&self, handle: u64, action: &FormAction) -> Result<Option<Form>>;
+    // Trackers
+    async fn tracked_progress(&self, manga_id: &str) -> Result<Option<TrackedProgress>>;
+    async fn progress_form(&self, manga_id: &str) -> Result<Form>;
+    async fn process_read_actions(&self, actions: &[ReadAction]) -> Result<ReadActionOutcome>;
 }
 ```
 
 `Cursor` is the source's opaque `metadata` value (any JSON) and must
-round-trip exactly. `Form` is a handle to a tree of live JS callbacks (see Dynamic UI
-below), not plain data.
+round-trip exactly. A `Form` is one rendering of a form whose callbacks stay
+in the extension (see Dynamic UI below); `form_action` acts on it by handle
+and returns it rendered again.
 
 Supporting Paperback 0.9 later means adding `compat/v09` alongside it, with no
 changes to the library, reader or UI.
@@ -152,13 +150,23 @@ MangaKatana, Anilist and MyAnimeList):
 - **Dynamic UI:** forms and sections whose rows (label, header, button,
   navigation button, select, stepper, switch, input field, OAuth button) carry
   JS callbacks (`rows()`, binding `get`/`set`, `onSubmit`, `onTap`,
-  `labelResolver`). The host keeps them in a handle registry and calls back
-  into JS. Row `value` may be a binding *or* a plain value, and select values are
-  always arrays.
-- **OAuth button:** PKCE (`responseType.type = 'pkce'`) and implicit
-  (`'token'`) flows. Client IDs are registered with `paperback://…` redirect
-  URIs, so the host opens the authorize URL in a webview, intercepts navigation
-  to `paperback://`, finishes the exchange, and calls `successHandler`.
+  `labelResolver`). The shim keeps open forms in a handle registry and sends
+  the UI snapshots (sections fetched once, rows on every render, hidden
+  sections left out). Row `value` may be a binding *or* a plain value (Anilist
+  and MAL progress forms use plain values); edits to plain values are kept
+  in the shim and passed to `onSubmit`. Select values are always arrays.
+- **OAuth button:** PKCE (`responseType.type = 'pkce'`, MAL), plain code
+  (`'code'`) and implicit (`'token'`, Anilist) flows. Client IDs are
+  registered with `paperback://…` redirect URIs, so the host opens the
+  authorize URL in a webview, stops the navigation to `paperback://` (or to a
+  URL carrying the answer, when no redirect URI is given), exchanges the code,
+  and calls `successHandler(access, refresh)`.
+- **Read-action queue:** reading a chapter to its last page, or marking
+  chapters read, queues one action per linked tracker (only the furthest
+  chapter of a batch). The queue is stored in SQLite and handed to
+  `processChapterReadActionQueue` about 10 s later. Discarded actions are
+  done. Retried ones, and ones the tracker leaves alone, wait with a backoff
+  (1 min doubling to 6 h) and are dropped after 16 tries.
 - **HTML parsing:** confirmed that content sources bundle their own cheerio.
   The host provides no parsing API.
 
@@ -221,7 +229,7 @@ Images are where performance is won or lost:
 ### Storage
 - **SQLite** (`rusqlite`, bundled) in `library.db`: the library, stored
   chapter lists, read progress, extension state (the 0.8 state manager),
-  and later tracker links and the pending tracker read-action queue.
+  tracker links and the pending tracker read-action queue.
   Installed repos and sources stay in `sources/sources.json` next to the
   bundles.
 - Secrets from the state manager's `keychain` (OAuth tokens) are stored
@@ -304,6 +312,7 @@ cargo test --workspace        # synthetic extensions + recorded fixtures, no net
 cargo run -p screentone-cli -- --repo <repo-url> -s <SourceId> search "query"
 cargo run -p screentone-cli -- --repo <repo-url> -s <SourceId> install
 cargo run -p screentone-cli -- installed
+cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, as JSON
 ```
 
 - The CLI's `install` writes to the same data directory the app reads, so
@@ -317,7 +326,9 @@ cargo run -p screentone-cli -- installed
 - `SCREENTONE_DATA_DIR=<dir>` makes the app use another data directory
   (images are cached in `<dir>/cache`), so you can test without touching your
   real library. In debug builds, `SCREENTONE_ROUTE=read/<source>/<manga>/<chapter>`
-  (any route from the address bar after `#/`) opens the app on that page.
+  (any route from the address bar after `#/`) opens the app on that page,
+  and `SCREENTONE_EVAL=<js>` runs a line of JavaScript there (to click
+  through a flow when no input tool is available).
 
 - `crates/core/tests/extensions/` contains hand-written test extensions in
   both bundle shapes (esbuild and browserify). `crates/core/tests/fixtures/`
@@ -383,12 +394,14 @@ cargo run -p screentone-cli -- installed
       no `filterUpdatedManga`), in the background every 6 hours and on demand
 - [x] State manager saved in SQLite; `keychain` encrypted with a key kept in
       the OS keyring
-- [ ] Dynamic UI: handle registry and a Svelte renderer for DUI forms
+- [x] Dynamic UI: handle registry and a Svelte renderer for DUI forms
       (source menus, settings, tracker progress forms)
-- [ ] OAuth button: webview login with `paperback://` redirect interception;
-      PKCE and implicit flows
-- [ ] Tracker support: link library titles to tracker ids, persisted
-      read-action queue, `processChapterReadActionQueue` on a schedule
+- [x] OAuth button: webview login with `paperback://` redirect interception;
+      PKCE, code and implicit flows (tested on Linux against a local fake
+      provider; a real MAL/Anilist login is in the Windows checklist)
+- [x] Tracker support: link titles to tracker titles from the manga page,
+      persisted read-action queue, `processChapterReadActionQueue` shortly
+      after reading and on a retry schedule
 
 ### Milestone 3: hardening
 - [ ] Cloudflare flow tested on both platforms, plus the hidden-webview

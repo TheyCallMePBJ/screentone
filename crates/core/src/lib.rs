@@ -2,9 +2,11 @@
 
 pub mod compat;
 mod error;
+pub mod form;
 pub mod images;
 pub mod library;
 pub mod net;
+pub mod oauth;
 pub mod repo;
 pub mod runtime;
 pub mod source;

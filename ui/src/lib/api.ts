@@ -211,9 +211,89 @@ export interface UpdateStatus {
   last_check: number | null;
 }
 
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+export interface OAuthRequest {
+  authorize_endpoint: string;
+  client_id: string;
+  redirect_uri: string | null;
+  scopes: string[];
+  response_type: {
+    type: string;
+    token_endpoint: string | null;
+    pkce_code_length: number | null;
+    pkce_code_method: string | null;
+    form_encode_grant: boolean;
+  };
+}
+
+/** A row of an extension's form. */
+export type FormRow =
+  | { kind: 'label' | 'multiline_label' | 'link'; id: string; label: string; value: string | null }
+  | { kind: 'header'; id: string; title: string; subtitle: string | null; image_url: string | null }
+  | { kind: 'button' | 'navigation_button' | 'unknown'; id: string; label: string }
+  | { kind: 'select'; id: string; label: string; options: SelectOption[]; multi: boolean; value: string[] }
+  | { kind: 'stepper'; id: string; label: string; value: number; min: number | null; max: number | null; step: number | null }
+  | { kind: 'switch'; id: string; label: string; value: boolean }
+  | { kind: 'input'; id: string; label: string; secure: boolean; value: string }
+  | { kind: 'oauth'; id: string; label: string; oauth: OAuthRequest };
+
+export interface FormSection {
+  id: string;
+  header: string | null;
+  footer: string | null;
+  rows: FormRow[];
+}
+
+/** One rendering of an extension's form; act on it by `handle`. */
+export interface Form {
+  handle: number;
+  submittable: boolean;
+  sections: FormSection[];
+}
+
+export type FormAction =
+  | { type: 'render'; reload?: boolean }
+  | { type: 'set'; row: string; value: unknown }
+  | { type: 'tap'; row: string }
+  | { type: 'open'; row: string }
+  | { type: 'submit' }
+  | { type: 'close' };
+
+export interface TrackerLink {
+  tracker_id: string;
+  tracker_manga_id: string;
+  title: string;
+  linked_at: number;
+  pending: number;
+  last_error: string | null;
+}
+
+export interface TrackedProgress {
+  last_read_chapter: number;
+  last_read_volume: number | null;
+  list: string | null;
+  last_read_at: string | null;
+  rating: number | null;
+}
+
+export interface SyncSummary {
+  synced: number;
+  waiting: number;
+  errors: string[];
+  skipped: boolean;
+}
+
+/** Paperback `SourceIntents` bits, from the repo index. */
+export const INTENT_TRACKING = 2;
+export const INTENT_SETTINGS = 32;
+
 /** Errors from commands: `{ kind, message, url? }`. */
 export interface AppError {
-  kind: 'cloudflare' | 'unsupported' | 'timeout' | 'extension' | 'other';
+  kind: 'cloudflare' | 'unsupported' | 'timeout' | 'extension' | 'cancelled' | 'other';
   message: string;
   url?: string;
 }
@@ -272,7 +352,36 @@ export const api = {
   updates: (limit: number) => invoke<UpdateEntry[]>('updates', { limit }),
   checkUpdates: () => invoke<CheckSummary>('check_updates'),
   updateStatus: () => invoke<UpdateStatus>('update_status'),
+
+  sourceMenu: (source: string) => invoke<Form>('source_menu', { source }),
+  progressForm: (tracker: string, trackerManga: string) =>
+    invoke<Form>('progress_form', { tracker, trackerManga }),
+  /** The form rendered again (or the opened form); null after submit/close. */
+  formAction: (source: string, handle: number, action: FormAction) =>
+    invoke<Form | null>('form_action', { source, handle, action }),
+  oauthLogin: (source: string, handle: number, row: string) =>
+    invoke<Form | null>('oauth_login', { source, handle, row }),
+  trackerLinks: (source: string, manga: string) => invoke<TrackerLink[]>('tracker_links', { source, manga }),
+  linkTracker: (
+    source: string,
+    manga: string,
+    title: string,
+    cover: string,
+    tracker: string,
+    trackerManga: string,
+    trackerTitle: string,
+  ) =>
+    invoke<TrackerLink[]>('link_tracker', { source, manga, title, cover, tracker, trackerManga, trackerTitle }),
+  unlinkTracker: (source: string, manga: string, tracker: string) =>
+    invoke<TrackerLink[]>('unlink_tracker', { source, manga, tracker }),
+  trackedProgress: (tracker: string, trackerManga: string) =>
+    invoke<TrackedProgress | null>('tracked_progress', { tracker, trackerManga }),
+  syncTrackers: () => invoke<SyncSummary>('sync_trackers'),
 };
+
+export function onTrackersSynced(f: () => void): Promise<UnlistenFn> {
+  return listen('trackers-synced', f);
+}
 
 /** Called when the library changes behind the page's back (update checks). */
 export function onLibraryChanged(f: () => void): Promise<UnlistenFn> {

@@ -344,6 +344,136 @@ await scenario('updates', async () => {
   await u.close();
 });
 
+// ---- trackers and extension forms (Milestone 2b) --------------------------------------------
+
+/** Clicks the first element matching `sel` whose text includes `label`. */
+async function clickText(page, sel, label) {
+  const ok = await page.$$eval(
+    sel,
+    (els, l) => {
+      const el = els.find((e) => e.textContent.includes(l));
+      el?.click();
+      return !!el;
+    },
+    label,
+  );
+  if (!ok) throw new Error(`no ${sel} with "${label}"`);
+}
+
+const rowTexts = (page) => text(page, '.dui .row');
+/** Waits until the form has no action in flight. */
+const idle = (page) => until(async () => !(await page.$('.dui[aria-busy=true]')));
+
+await scenario('source settings and login', async () => {
+  const page = await open('sources', { tracker: true });
+  await until(async () => (await text(page, '.list a.btn')).length);
+  check('trackers get a Settings button', (await text(page, '.list a.btn')).join() === 'Settings');
+  await page.click('.list a.btn');
+  await until(async () => (await rowTexts(page)).length);
+  check('settings page for the tracker', (await hash(page)) === '#/sources/Tracky/settings');
+  check('menu section header', (await text(page, '.dui h3'))[0] === 'Source Menu');
+  check('login button shown', (await text(page, '.dui .row-oauth .btn'))[0] === 'Login with Tracky');
+  await shot(page, 'settings-logged-out');
+
+  await page.click('.dui .row-oauth .btn');
+  await until(async () => (await rowTexts(page)).some((t) => t.includes('tester')));
+  const rows = await rowTexts(page);
+  check('logged in after the login flow', rows.includes('Logged-in as tester'), rows.join(' | '));
+  check('login went through the backend', (await calls(page, 'oauth_login'))[0]?.row === 'login');
+
+  // Nested form, multi-select bound to the extension.
+  await clickText(page, '.dui .nav-btn', 'Tracker Settings');
+  await until(async () => (await text(page, '.dui .nav strong'))[0] === 'Tracker Settings');
+  const boxes = await page.$$('.dui .row-select input[type=checkbox]');
+  check('multi-select as checkboxes', boxes.length === 3);
+  await boxes[2].click();
+  await until(() => page.evaluate(() => window.__fake.tracker.lists.length === 2));
+  check(
+    'select change reaches the extension',
+    JSON.stringify(await page.evaluate(() => window.__fake.tracker.lists)) === '["reading","dropped"]',
+  );
+  await shot(page, 'settings-nested');
+  await clickText(page, '.dui .nav .btn', 'Back');
+  await until(async () => (await text(page, '.dui h3'))[0] === 'Source Menu');
+  await idle(page);
+  check('closed the nested form on back', (await calls(page, 'form_action')).some((a) => a.action.type === 'close'));
+
+  await clickText(page, '.dui .row-button .btn', 'Logout');
+  await until(async () => (await text(page, '.dui .row-oauth .btn')).length);
+  check('logout re-renders the menu', (await text(page, '.dui .row-oauth .btn'))[0] === 'Login with Tracky');
+  await page.close();
+});
+
+await scenario('tracking a title', async () => {
+  const page = await open('manga/Mock/m1', { tracker: true });
+  await until(async () => (await text(page, '.tracking li')).length);
+  check('tracking panel lists the tracker', (await text(page, '.tracking .name'))[0] === 'Tracky');
+  await clickText(page, '.tracking .btn', 'Link');
+  await until(async () => (await page.$$('dialog .result')).length);
+  check('search starts with the title', (await page.$eval('dialog .search input', (i) => i.value)) === 'Manga m1');
+  check('searched the tracker', (await calls(page, 'search')).at(-1)?.source === 'Tracky');
+  await shot(page, 'tracking-search');
+  await page.evaluate(() => window.__fake.tracker.remote.set('s1-0', { chapter: 3, status: 'CURRENT' }));
+  await page.click('dialog .result');
+  await until(async () => (await text(page, '.tracking .remote'))[0]?.includes('Chapter'));
+  check('linked title shown', (await text(page, '.tracking .linked'))[0] === 'Manga m1 1.0');
+  check('progress on the tracker shown', (await text(page, '.tracking .remote'))[0] === 'Reading · Chapter 3');
+  check('dialog closed after linking', !(await page.$('dialog[open]')));
+
+  // Edit the progress form and submit it.
+  await clickText(page, '.tracking .btn', 'Edit progress');
+  await until(async () => (await page.$$('dialog .dui .row-stepper')).length);
+  check('progress form header row', (await text(page, 'dialog .row-header strong'))[0] === 'tester');
+  check('select uses labels', (await text(page, 'dialog .row-select option')).join() === 'Reading,Completed');
+  await page.click('dialog .row-stepper button[aria-label^="Increase"]');
+  await until(async () => (await page.$eval('dialog .row-stepper input', (i) => i.value)) === '4');
+  await page.select('dialog .row-select select', 'COMPLETED');
+  await until(
+    async () =>
+      (await page.$eval('dialog .row-select select', (s) => s.value)) === 'COMPLETED' &&
+      !(await page.$('dialog .dui[aria-busy=true]')),
+  );
+  await page.type('dialog .row-input input', 'great');
+  await page.$eval('dialog .row-input input', (i) => i.dispatchEvent(new Event('change', { bubbles: true })));
+  await until(async () => (await calls(page, 'form_action')).some((a) => a.action.row === 'notes'));
+  await shot(page, 'tracking-form');
+  await page.click('dialog .submit');
+  await until(() => page.evaluate(() => !!window.__fake.tracker.submitted));
+  const submitted = await page.evaluate(() => window.__fake.tracker.submitted);
+  check(
+    'submitted values',
+    JSON.stringify(submitted) === '{"status":["COMPLETED"],"chapter":4,"private":false,"notes":"great"}',
+    JSON.stringify(submitted),
+  );
+  await until(async () => !(await page.$('dialog[open]')));
+  check('form closes after saving', !(await page.$('dialog[open]')));
+  await until(async () => (await text(page, '.tracking .remote'))[0] === 'Completed · Chapter 4');
+  check('progress refreshed after saving', (await text(page, '.tracking .remote'))[0] === 'Completed · Chapter 4');
+  check('form handles closed', (await calls(page, 'form_action')).some((a) => a.action.type === 'close'));
+
+  // Read chapters queue for the tracker and sync.
+  await clickText(page, '.chapters li button', 'Read up to here');
+  await until(() => page.evaluate(() => window.__fake.tracker.queue.length === 1));
+  const q = await page.evaluate(() => window.__fake.tracker.queue);
+  check('marking read queues the furthest chapter', q.length === 1 && q[0].chapter_id === 'c5', JSON.stringify(q));
+  await page.evaluate(() => window.__fake.tracker.remote.set('s1-0', { chapter: 3, status: 'CURRENT' }));
+  await page.evaluate(() => window.__fake.sync());
+  await until(async () => (await text(page, '.tracking .remote'))[0] === 'Reading · Chapter 5');
+  check('a sync refreshes the panel', (await text(page, '.tracking .remote'))[0] === 'Reading · Chapter 5');
+  await shot(page, 'tracking-linked');
+
+  await clickText(page, '.tracking .btn', 'Unlink');
+  await until(async () => (await text(page, '.tracking .btn')).includes('Link'));
+  check('unlinked', (await text(page, '.tracking .linked')).length === 0);
+  await page.close();
+
+  const plain = await open('manga/Mock/m1');
+  await until(async () => (await text(plain, 'h1')).length);
+  await sleep(200);
+  check('no tracking panel without trackers', !(await plain.$('.tracking')));
+  await plain.close();
+});
+
 await browser.close();
 await server.close();
 const failed = results.filter((r) => !r.ok);

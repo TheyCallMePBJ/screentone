@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { api, errorMessage, type InstalledSource, type RepoIndex } from '../lib/api';
+  import { api, errorMessage, INTENT_SETTINGS, INTENT_TRACKING, type InstalledSource, type RepoIndex } from '../lib/api';
+  import { href } from '../lib/router.svelte';
   import Spinner from '../components/Spinner.svelte';
 
   let repoInput = $state('');
@@ -116,8 +117,13 @@
           <li>
             <div class="info">
               <span class="name">{s.name}</span>
-              <span class="muted small">v{s.version} · {s.repo}</span>
+              <span class="muted small">
+                v{s.version} · {s.repo}{(s.intents ?? 0) & INTENT_TRACKING ? ' · Tracker' : ''}
+              </span>
             </div>
+            {#if (s.intents ?? 0) & (INTENT_SETTINGS | INTENT_TRACKING)}
+              <a class="btn small" href={href(['sources', s.id, 'settings'])}>Settings</a>
+            {/if}
             <button class="btn small" disabled={!!busy[s.id]} onclick={() => act(s.id, 'Removing…', () => api.removeSource(s.id))}>
               {busy[s.id] ?? 'Remove'}
             </button>

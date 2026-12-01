@@ -4,8 +4,10 @@ mod cloudflare;
 mod commands;
 mod error;
 mod library;
+mod oauth;
 mod protocol;
 mod state;
+mod trackers;
 mod updates;
 
 use std::sync::Arc;
@@ -38,23 +40,29 @@ pub fn run() {
             tracing::info!(data = %data.display(), cache = %cache.display(), "starting");
             let state = Arc::new(AppState::new(&data, &cache)?);
             app.manage(state.clone());
-            tauri::async_runtime::spawn(updates::schedule(app.handle().clone(), state));
+            tauri::async_runtime::spawn(updates::schedule(app.handle().clone(), state.clone()));
+            tauri::async_runtime::spawn(trackers::schedule(app.handle().clone(), state));
             Ok(())
         })
         .on_page_load(|webview, payload| {
             // Debug builds: SCREENTONE_ROUTE opens a page at startup, e.g.
-            // `browse/MangaKatana` (for screenshots and quick checks).
+            // `browse/MangaKatana`, and SCREENTONE_EVAL then runs a line of
+            // JavaScript in it (for screenshots and quick checks).
             #[cfg(debug_assertions)]
             {
                 use std::sync::atomic::{AtomicBool, Ordering};
                 static DONE: AtomicBool = AtomicBool::new(false);
                 if webview.label() == "main"
                     && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
-                    && let Ok(route) = std::env::var("SCREENTONE_ROUTE")
                     && !DONE.swap(true, Ordering::Relaxed)
                 {
-                    let hash = serde_json::to_string(&format!("#/{route}")).unwrap_or_default();
-                    let _ = webview.eval(format!("location.hash = {hash}"));
+                    if let Ok(route) = std::env::var("SCREENTONE_ROUTE") {
+                        let hash = serde_json::to_string(&format!("#/{route}")).unwrap_or_default();
+                        let _ = webview.eval(format!("location.hash = {hash}"));
+                    }
+                    if let Ok(script) = std::env::var("SCREENTONE_EVAL") {
+                        let _ = webview.eval(script);
+                    }
                 }
             }
             #[cfg(not(debug_assertions))]
@@ -89,6 +97,15 @@ pub fn run() {
             library::updates,
             library::check_updates,
             library::update_status,
+            trackers::source_menu,
+            trackers::progress_form,
+            trackers::form_action,
+            trackers::oauth_login,
+            trackers::tracker_links,
+            trackers::link_tracker,
+            trackers::unlink_tracker,
+            trackers::tracked_progress,
+            trackers::sync_trackers,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the app");

@@ -50,6 +50,11 @@ pub enum Error {
 
     #[error("library database: {0}")]
     Database(#[from] rusqlite::Error),
+
+    /// An OAuth login didn't finish (the provider refused, or the token
+    /// exchange failed).
+    #[error("login failed: {0}")]
+    Login(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

@@ -9,7 +9,7 @@ use screentone_core::{
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
-use crate::{error::AppResult, state::AppState, updates};
+use crate::{error::AppResult, state::AppState, trackers, updates};
 
 type AppStateRef<'a> = State<'a, Arc<AppState>>;
 
@@ -108,7 +108,9 @@ pub async fn save_progress(
             notify_changed(&app);
         });
     }
-    lib.save_progress(&source, &manga, &chapter, page, pages)?;
+    if lib.save_progress(&source, &manga, &chapter, page, pages)? {
+        trackers::queue_read(&state, &source, &manga, &[chapter]);
+    }
     Ok(())
 }
 
@@ -123,6 +125,9 @@ pub async fn set_read(
     let lib = &state.library;
     lib.remember(&source, &manga, "", "")?;
     lib.set_read(&source, &manga, &chapters, read)?;
+    if read {
+        trackers::queue_read(&state, &source, &manga, &chapters);
+    }
     Ok(())
 }
 

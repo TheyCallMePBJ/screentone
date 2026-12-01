@@ -6,6 +6,7 @@
   import Search from './routes/Search.svelte';
   import Section from './routes/Section.svelte';
   import SourceList from './routes/SourceList.svelte';
+  import SourceSettings from './routes/SourceSettings.svelte';
   import Sources from './routes/Sources.svelte';
   import Updates from './routes/Updates.svelte';
   import Reader from './routes/reader/Reader.svelte';
@@ -63,6 +64,8 @@
         <Updates />
       {:else if p[0] === 'browse' && p.length === 1}
         <SourceList />
+      {:else if p[0] === 'sources' && p[2] === 'settings' && p.length === 3}
+        <SourceSettings source={p[1]} />
       {:else if p[0] === 'sources'}
         <Sources />
       {:else if p[0] === 'browse' && p.length === 2}

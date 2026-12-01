@@ -6,9 +6,13 @@ use std::{path::Path, sync::Arc, time::Duration};
 use screentone_core::{
     Error,
     compat::v08::{LoadOptions, V08Source},
+    form::{Form, FormAction, FormRow},
     net::{HttpClient, ReplayClient},
     runtime::HostConfig,
-    source::{Capabilities, ContentRating, Cursor, SearchQuery, Source, Tag},
+    source::{
+        Capabilities, ContentRating, Cursor, ReadAction, ReadActionOutcome, SearchQuery, Source,
+        Tag, TrackedProgress,
+    },
     state::{MemoryStore, Scope, StateStore},
 };
 use serde_json::{Value, json};
@@ -544,6 +548,292 @@ async fn dui_objects_cross_the_boundary_without_functions() {
     assert_eq!(menu["id"], "sourceMenu");
     assert_eq!(menu["header"], "Source Menu");
     assert_eq!(menu["__dui"], "section");
+}
+
+fn row<'a>(form: &'a Form, id: &str) -> &'a FormRow {
+    form.sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|r| row_id(r) == id)
+        .unwrap_or_else(|| panic!("no row {id} in {form:#?}"))
+}
+
+fn row_id(r: &FormRow) -> &str {
+    match r {
+        FormRow::Label { id, .. }
+        | FormRow::MultilineLabel { id, .. }
+        | FormRow::Link { id, .. }
+        | FormRow::Header { id, .. }
+        | FormRow::Button { id, .. }
+        | FormRow::NavigationButton { id, .. }
+        | FormRow::Select { id, .. }
+        | FormRow::Stepper { id, .. }
+        | FormRow::Switch { id, .. }
+        | FormRow::Input { id, .. }
+        | FormRow::OAuth { id, .. }
+        | FormRow::Unknown { id, .. } => id,
+    }
+}
+
+async fn act(source: &V08Source, form: &Form, action: FormAction) -> Form {
+    source
+        .form_action(form.handle, &action)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn source_menu_login_and_logout() {
+    let (source, _, state) = tracker().await;
+    let menu = source.source_menu().await.unwrap();
+    assert!(!menu.submittable);
+    assert_eq!(menu.sections.len(), 1);
+    assert_eq!(menu.sections[0].header.as_deref(), Some("Source Menu"));
+    let FormRow::OAuth { label, oauth, .. } = row(&menu, "login") else {
+        panic!("login isn't an OAuth row");
+    };
+    assert_eq!(label, "Login");
+    assert_eq!(
+        oauth.authorize_endpoint,
+        "https://tracker.test/oauth/authorize"
+    );
+    assert_eq!(oauth.client_id, "client-1");
+    assert_eq!(oauth.redirect_uri.as_deref(), Some("paperback://testAuth"));
+    let rt = &oauth.response_type;
+    assert_eq!(
+        (
+            rt.kind.as_str(),
+            rt.pkce_code_length,
+            rt.pkce_code_method.as_deref(),
+            rt.form_encode_grant
+        ),
+        ("pkce", Some(64), Some("plain"), true)
+    );
+    assert_eq!(
+        rt.token_endpoint.as_deref(),
+        Some("https://tracker.test/oauth/token")
+    );
+
+    // The host finished the login: the extension stores the tokens and the
+    // menu shows the logged-in rows.
+    let menu = act(
+        &source,
+        &menu,
+        FormAction::OAuthSuccess {
+            row: "login".into(),
+            tokens: vec!["acc".into(), "ref".into()],
+        },
+    )
+    .await;
+    let token: Value =
+        serde_json::from_str(&state.get("TestTracker", Scope::Keychain, "token").unwrap()).unwrap();
+    assert_eq!(
+        (token["access"].as_str(), token["refresh"].as_str()),
+        (Some("acc"), Some("ref"))
+    );
+    assert!(matches!(row(&menu, "status"), FormRow::Label { value: Some(v), .. } if v == "ok"));
+
+    let menu = act(
+        &source,
+        &menu,
+        FormAction::Tap {
+            row: "logout".into(),
+        },
+    )
+    .await;
+    assert!(matches!(row(&menu, "login"), FormRow::OAuth { .. }));
+    assert!(state.get("TestTracker", Scope::Keychain, "token").is_none());
+    // An unknown row is an error, not a crash.
+    let err = source
+        .form_action(menu.handle, &FormAction::Tap { row: "nope".into() })
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("no row"), "{err}");
+}
+
+#[tokio::test]
+async fn nested_form_with_a_binding() {
+    let (source, _, state) = tracker().await;
+    let menu = source.source_menu().await.unwrap();
+    assert!(
+        matches!(row(&menu, "settings"), FormRow::NavigationButton { label, .. } if label == "Settings")
+    );
+    let settings = act(
+        &source,
+        &menu,
+        FormAction::Open {
+            row: "settings".into(),
+        },
+    )
+    .await;
+    assert_ne!(settings.handle, menu.handle);
+    let FormRow::Select {
+        options,
+        multi,
+        value,
+        ..
+    } = row(&settings, "lists")
+    else {
+        panic!("lists isn't a select");
+    };
+    assert!(*multi);
+    assert_eq!(value, &["reading"]);
+    assert_eq!(options[2].value, "dropped");
+    assert_eq!(options[2].label, "DROPPED");
+
+    let settings = act(
+        &source,
+        &settings,
+        FormAction::Set {
+            row: "lists".into(),
+            value: json!(["completed", "dropped"]),
+        },
+    )
+    .await;
+    assert!(
+        matches!(row(&settings, "lists"), FormRow::Select { value, .. } if value == &["completed", "dropped"])
+    );
+    assert_eq!(
+        state.get("TestTracker", Scope::State, "lists").as_deref(),
+        Some("[\"completed\",\"dropped\"]")
+    );
+    // Closing forgets the form.
+    assert_eq!(
+        source
+            .form_action(settings.handle, &FormAction::Close)
+            .await
+            .unwrap(),
+        None
+    );
+    let err = source
+        .form_action(settings.handle, &FormAction::Render { reload: false })
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("closed"), "{err}");
+}
+
+#[tokio::test]
+async fn progress_form_edits_and_submits() {
+    let (source, _, state) = tracker().await;
+    let form = source.progress_form("6").await.unwrap();
+    assert!(form.submittable);
+    // The hidden section is left out.
+    let ids: Vec<&str> = form.sections.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["user", "progress"]);
+    assert!(matches!(
+        row(&form, "header"),
+        FormRow::Header { title, subtitle: None, image_url: Some(u), .. }
+            if title == "tester" && u == "https://tracker.test/avatar.png"
+    ));
+    assert!(matches!(row(&form, "mediaId"), FormRow::Label { value: Some(v), .. } if v == "6"));
+    assert!(matches!(
+        row(&form, "status"),
+        FormRow::Select { options, value, multi: false, .. }
+            if options[0].label == "Reading" && value == &["CURRENT"]
+    ));
+    assert!(matches!(
+        row(&form, "chapter"),
+        FormRow::Stepper { value, min: Some(m), max: None, step: Some(s), .. }
+            if *value == 12.0 && *m == 0.0 && *s == 1.0
+    ));
+
+    // Plain values (no binding) are edited in place.
+    let form = act(
+        &source,
+        &form,
+        FormAction::Set {
+            row: "chapter".into(),
+            value: json!(15),
+        },
+    )
+    .await;
+    let form = act(
+        &source,
+        &form,
+        FormAction::Set {
+            row: "private".into(),
+            value: json!(true),
+        },
+    )
+    .await;
+    let form = act(
+        &source,
+        &form,
+        FormAction::Set {
+            row: "notes".into(),
+            value: json!("good"),
+        },
+    )
+    .await;
+    assert!(matches!(row(&form, "chapter"), FormRow::Stepper { value, .. } if *value == 15.0));
+    assert!(matches!(
+        row(&form, "private"),
+        FormRow::Switch { value: true, .. }
+    ));
+    assert!(
+        matches!(row(&form, "notes"), FormRow::Input { value, secure: false, .. } if value == "good")
+    );
+    // Sections were fetched once.
+    assert_eq!(form.sections[1].footer.as_deref(), Some("loads: 1"));
+
+    assert_eq!(
+        source
+            .form_action(form.handle, &FormAction::Submit)
+            .await
+            .unwrap(),
+        None
+    );
+    let submitted: Value =
+        serde_json::from_str(&state.get("TestTracker", Scope::State, "submitted").unwrap())
+            .unwrap();
+    assert_eq!(
+        submitted,
+        json!({ "status": ["CURRENT"], "chapter": 15, "private": true, "notes": "good" })
+    );
+
+    // Reloading asks for the sections again and drops edits.
+    let form = act(&source, &form, FormAction::Render { reload: true }).await;
+    assert_eq!(form.sections[1].footer.as_deref(), Some("loads: 2"));
+    assert!(matches!(row(&form, "chapter"), FormRow::Stepper { value, .. } if *value == 12.0));
+}
+
+#[tokio::test]
+async fn tracked_progress_and_read_queue() {
+    let (source, _, _) = tracker().await;
+    assert_eq!(
+        source.tracked_progress("6").await.unwrap(),
+        Some(TrackedProgress {
+            last_read_chapter: 12.0,
+            last_read_volume: None,
+            list: Some("reading".into()),
+            last_read_at: None,
+            rating: None,
+        })
+    );
+    assert_eq!(source.tracked_progress("5").await.unwrap(), None);
+
+    let action = |id: i64, chapter: f64| ReadAction {
+        id,
+        tracker_manga_id: "6".into(),
+        source_id: "S".into(),
+        source_manga_id: "m".into(),
+        source_chapter_id: format!("c{id}"),
+        chapter_number: chapter,
+        volume_number: None,
+        read_at: 1_700_000_000_000,
+    };
+    let outcome = source
+        .process_read_actions(&[action(1, 5.0), action(2, 50.0), action(3, 150.0)])
+        .await
+        .unwrap();
+    assert_eq!(
+        outcome,
+        ReadActionOutcome {
+            discarded: vec![1],
+            retried: vec![2],
+        }
+    );
 }
 
 // ---- host behaviour ------------------------------------------------------------------

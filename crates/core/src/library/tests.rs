@@ -275,3 +275,98 @@ fn app_meta_round_trips() {
     l.set_meta("k", "2").unwrap();
     assert_eq!(l.meta("k").unwrap().as_deref(), Some("2"));
 }
+
+#[test]
+fn read_chapters_queue_for_linked_trackers() {
+    use crate::source::ReadActionOutcome;
+    let l = lib();
+    l.remember("S", "m", "T", "").unwrap();
+    let mut list: Vec<_> = (1..=5).map(|n| ch(&n.to_string(), n as f64)).collect();
+    list[4].volume = Some(2.0);
+    l.sync_chapters("S", "m", &list).unwrap();
+
+    // Not linked: nothing queued.
+    assert_eq!(l.queue_read("S", "m", &["1".into()]).unwrap(), 0);
+    l.link_tracker("S", "m", "MAL", "42", "Title on MAL")
+        .unwrap();
+    l.link_tracker("S", "m", "AL", "7", "").unwrap();
+    // Marking several read queues only the furthest.
+    let marked: Vec<String> = ["1", "2", "3"].map(String::from).into();
+    assert_eq!(l.queue_read("S", "m", &marked).unwrap(), 2);
+    let due = l.due_read_actions(now_ms()).unwrap();
+    assert_eq!(due.len(), 2);
+    assert_eq!(due[0].0, "AL");
+    let mal = &due[1].1;
+    assert_eq!(mal.len(), 1);
+    assert_eq!(
+        (
+            mal[0].tracker_manga_id.as_str(),
+            mal[0].source_chapter_id.as_str(),
+            mal[0].chapter_number
+        ),
+        ("42", "3", 3.0)
+    );
+    l.queue_read("S", "m", &["5".into()]).unwrap();
+    let links = l.tracker_links("S", "m").unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!((links[1].tracker_id.as_str(), links[1].pending), ("MAL", 2));
+    assert_eq!(links[1].title, "Title on MAL");
+
+    // MAL syncs chapter 3 and asks to retry 5; AL fails outright.
+    let due = l.due_read_actions(now_ms()).unwrap();
+    let mal: Vec<_> = due[1].1.clone();
+    assert_eq!(mal[1].volume_number, Some(2.0));
+    let ids: Vec<i64> = mal.iter().map(|a| a.id).collect();
+    l.finish_read_actions(
+        &ids,
+        &ReadActionOutcome {
+            discarded: vec![ids[0]],
+            retried: vec![ids[1]],
+        },
+        None,
+    )
+    .unwrap();
+    let al: Vec<i64> = due[0].1.iter().map(|a| a.id).collect();
+    l.finish_read_actions(&al, &ReadActionOutcome::default(), Some("offline"))
+        .unwrap();
+    // Nothing is due right away; retries wait.
+    assert!(l.due_read_actions(now_ms()).unwrap().is_empty());
+    assert!(l.next_read_action_at().unwrap().unwrap() > now_ms());
+    let later = l.due_read_actions(now_ms() + 10 * 60_000).unwrap();
+    assert_eq!(later.iter().map(|(_, a)| a.len()).sum::<usize>(), 3);
+    let links = l.tracker_links("S", "m").unwrap();
+    assert_eq!(links[0].last_error.as_deref(), Some("offline"));
+    assert_eq!(links[1].pending, 1);
+
+    // Reading again resets the backoff; unlinking drops the queue.
+    l.queue_read("S", "m", &["5".into()]).unwrap();
+    assert_eq!(l.due_read_actions(now_ms()).unwrap().len(), 2);
+    l.unlink_tracker("S", "m", "AL").unwrap();
+    let due = l.due_read_actions(now_ms()).unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].0, "MAL");
+    // Relinking MAL to another title drops the old title's actions.
+    l.link_tracker("S", "m", "MAL", "43", "").unwrap();
+    assert!(l.due_read_actions(now_ms() + MAX_WAIT).unwrap().is_empty());
+}
+
+const MAX_WAIT: i64 = 7 * 24 * 60 * 60 * 1000;
+
+#[test]
+fn tracker_actions_give_up_eventually() {
+    use crate::source::ReadActionOutcome;
+    let l = lib();
+    l.remember("S", "m", "T", "").unwrap();
+    l.sync_chapters("S", "m", &[ch("1", 1.0)]).unwrap();
+    l.link_tracker("S", "m", "MAL", "42", "").unwrap();
+    l.queue_read("S", "m", &["1".into()]).unwrap();
+    for _ in 0..16 {
+        let due = l.due_read_actions(now_ms() + MAX_WAIT).unwrap();
+        assert_eq!(due.len(), 1);
+        let ids: Vec<i64> = due[0].1.iter().map(|a| a.id).collect();
+        l.finish_read_actions(&ids, &ReadActionOutcome::default(), Some("500"))
+            .unwrap();
+    }
+    assert!(l.due_read_actions(now_ms() + MAX_WAIT).unwrap().is_empty());
+    assert_eq!(l.tracker_links("S", "m").unwrap()[0].pending, 0);
+}

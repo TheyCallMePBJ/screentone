@@ -149,14 +149,65 @@ class TestTracker {
     }
     getMangaProgressManagementForm(mangaId) {
         return __awaiter(this, void 0, void 0, function* () {
-            return App.createDUIForm({ sections: () => __awaiter(this, void 0, void 0, function* () { return []; }) });
+            // Like Anilist: plain values (no bindings), read back on submit.
+            return App.createDUIForm({
+                sections: () => __awaiter(this, void 0, void 0, function* () {
+                    this.formLoads = (this.formLoads || 0) + 1;
+                    return [
+                        App.createDUISection({
+                            id: 'user',
+                            isHidden: false,
+                            rows: () => __awaiter(this, void 0, void 0, function* () {
+                                return [App.createDUIHeader({ id: 'header', imageUrl: 'https://tracker.test/avatar.png', title: 'tester', subtitle: '' })];
+                            })
+                        }),
+                        App.createDUISection({
+                            id: 'hidden',
+                            isHidden: true,
+                            rows: () => __awaiter(this, void 0, void 0, function* () { return [App.createDUILabel({ id: 'secret', label: 'Hidden' })]; })
+                        }),
+                        App.createDUISection({
+                            id: 'progress',
+                            header: 'Progress',
+                            footer: `loads: ${this.formLoads}`,
+                            isHidden: false,
+                            rows: () => __awaiter(this, void 0, void 0, function* () {
+                                return [
+                                    App.createDUILabel({ id: 'mediaId', label: 'Manga ID', value: mangaId }),
+                                    App.createDUISelect({
+                                        id: 'status',
+                                        label: 'Status',
+                                        options: ['CURRENT', 'COMPLETED'],
+                                        value: ['CURRENT'],
+                                        allowsMultiselect: false,
+                                        labelResolver: (v) => __awaiter(this, void 0, void 0, function* () { return v === 'CURRENT' ? 'Reading' : 'Completed'; })
+                                    }),
+                                    App.createDUIStepper({ id: 'chapter', label: 'Chapter', value: 12, min: 0, step: 1 }),
+                                    App.createDUISwitch({ id: 'private', label: 'Private', value: false }),
+                                    App.createDUIInputField({ id: 'notes', label: 'Notes', value: '' })
+                                ];
+                            })
+                        })
+                    ];
+                }),
+                onSubmit: (values) => __awaiter(this, void 0, void 0, function* () {
+                    yield this.stateManager.store('submitted', values);
+                })
+            });
         });
     }
     processChapterReadActionQueue(actionQueue) {
         return __awaiter(this, void 0, void 0, function* () {
             const actions = yield actionQueue.queuedChapterReadActions();
             for (const a of actions) {
-                yield actionQueue.discardChapterReadAction(a);
+                if (!(a.readTime instanceof Date)) throw new Error('readTime is not a Date');
+                if (a.chapterNumber <= 10) {
+                    // Passes a copy back, like extensions that rebuild the object.
+                    yield actionQueue.discardChapterReadAction(Object.assign({}, a));
+                } else if (a.chapterNumber < 100) {
+                    yield actionQueue.retryChapterReadAction(a);
+                }
+                // 100+: left alone.
             }
         });
     }
@@ -167,7 +218,52 @@ class TestTracker {
                 header: 'Source Menu',
                 isHidden: false,
                 rows: () => __awaiter(this, void 0, void 0, function* () {
+                    const token = yield this.stateManager.keychain.retrieve('token');
+                    const settings = App.createDUINavigationButton({
+                        id: 'settings',
+                        label: 'Settings',
+                        form: App.createDUIForm({
+                            sections: () => Promise.resolve([
+                                App.createDUISection({
+                                    id: 'prefs',
+                                    isHidden: false,
+                                    rows: () => __awaiter(this, void 0, void 0, function* () {
+                                        return [
+                                            App.createDUISelect({
+                                                id: 'lists',
+                                                label: 'Lists',
+                                                options: ['reading', 'completed', 'dropped'],
+                                                allowsMultiselect: true,
+                                                labelResolver: (v) => __awaiter(this, void 0, void 0, function* () { return v.toUpperCase(); }),
+                                                value: App.createDUIBinding({
+                                                    get: () => __awaiter(this, void 0, void 0, function* () { var _a; return (_a = (yield this.stateManager.retrieve('lists'))) !== null && _a !== void 0 ? _a : ['reading']; }),
+                                                    set: (v) => __awaiter(this, void 0, void 0, function* () { yield this.stateManager.store('lists', v); })
+                                                })
+                                            })
+                                        ];
+                                    })
+                                })
+                            ])
+                        })
+                    });
+                    if (token == null) {
+                        return [
+                            settings,
+                            App.createDUIOAuthButton({
+                                id: 'login',
+                                label: 'Login',
+                                authorizeEndpoint: 'https://tracker.test/oauth/authorize',
+                                clientId: 'client-1',
+                                redirectUri: 'paperback://testAuth',
+                                responseType: { type: 'pkce', pkceCodeLength: 64, pkceCodeMethod: 'plain', formEncodeGrant: true, tokenEndpoint: 'https://tracker.test/oauth/token' },
+                                successHandler: (access, refresh) => __awaiter(this, void 0, void 0, function* () {
+                                    yield this.stateManager.keychain.store('token', { access, refresh, expires: Date.now() + 3600000 });
+                                })
+                            })
+                        ];
+                    }
                     return [
+                        settings,
                         App.createDUILabel({ id: 'status', label: 'Status', value: 'ok' }),
                         App.createDUIButton({ id: 'logout', label: 'Logout', onTap: () => __awaiter(this, void 0, void 0, function* () { yield this.stateManager.keychain.store('token', undefined); }) })
                     ];

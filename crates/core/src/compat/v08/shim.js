@@ -175,10 +175,9 @@
   App.createSecureStateManager = () => store('keychain');
 
   // ---- dynamic UI ---------------------------------------------------------------
-  // Rows keep their callbacks; the handle registry that renders and drives them
-  // arrives with the tracker work (Milestone 2). Until then they are plain objects
-  // tagged with their kind.
-  const dui = (kind) => (info = {}) => Object.assign({ __dui: kind }, info);
+  // Forms are trees of live callbacks, so they stay here. Rust and the UI get
+  // snapshots (`renderForm`) and act on rows by form handle + row id.
+  const dui = (kind) => (info = {}) => Object.assign({}, info, { __dui: kind });
   App.createDUIBinding = (info = {}) => ({
     __dui: 'binding',
     get: info.get ?? (async () => undefined),
@@ -189,7 +188,8 @@
     sections: info.sections ?? (async () => []),
     onSubmit: info.onSubmit,
   });
-  App.createDUISection = (info = {}) => Object.assign({ __dui: 'section', isHidden: false }, info, {
+  App.createDUISection = (info = {}) => Object.assign({ isHidden: false }, info, {
+    __dui: 'section',
     _rows: info.rows ?? (async () => []),
   });
   for (const kind of ['Button', 'Header', 'InputField', 'Label', 'Link', 'MultilineLabel', 'NavigationButton',
@@ -201,6 +201,200 @@
     'OAuthButton', 'SecureInputField', 'Select', 'Stepper', 'Switch']) {
     App['create' + kind] = (info) => App['createDUI' + kind](info);
   }
+
+  // handle -> { form, sections (fetched once; trackers hit the network in
+  // `sections()`), rows: Map(rowId -> row) from the last render,
+  // edits: Map(rowId -> value) for rows holding plain values }
+  const forms = new Map();
+  let nextForm = 1;
+  const openForm = (form) => {
+    if (!form || typeof form !== 'object') throw new Error('the extension returned no form');
+    // A source menu is a single section; show it as a form without a submit.
+    if (form.__dui === 'section') {
+      const section = form;
+      form = App.createDUIForm({ sections: async () => [section] });
+    }
+    const handle = nextForm++;
+    forms.set(handle, { form, sections: null, rows: new Map(), edits: new Map() });
+    return handle;
+  };
+  const formAt = (handle) => {
+    const f = forms.get(Number(handle));
+    if (!f) throw new Error('this form was closed; open it again');
+    return f;
+  };
+  const rowAt = (f, id) => {
+    const row = f.rows.get(String(id));
+    if (!row) throw new Error(`the form has no row "${id}"`);
+    return row;
+  };
+  const isBinding = (v) => v && typeof v === 'object' && v.__dui === 'binding';
+  // Rows hold a binding or, in practice, often a plain value.
+  const valueOf = async (f, row) => {
+    if (f.edits.has(row.id)) return f.edits.get(row.id);
+    return isBinding(row.value) ? row.value.get() : row.value;
+  };
+  const INPUTS = new Set(['select', 'stepper', 'switch', 'inputField', 'secureInputField']);
+  const str = (v) => (v === undefined || v === null ? null : String(v));
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+  const renderRow = async (f, row) => {
+    const id = String(row.id);
+    const base = { id, label: str(row.label) ?? '' };
+    switch (row.__dui) {
+      case 'label':
+      case 'multilineLabel':
+      case 'link': {
+        const value = await valueOf(f, row);
+        const kind = row.__dui === 'multilineLabel' ? 'multiline_label' : row.__dui;
+        return { kind, ...base, value: str(value) };
+      }
+      case 'header':
+        return { kind: 'header', id, title: str(row.title) ?? '', subtitle: str(row.subtitle) || null, image_url: str(row.imageUrl) || null };
+      case 'button':
+      case 'navigationButton':
+        return { kind: row.__dui === 'button' ? 'button' : 'navigation_button', ...base };
+      case 'select': {
+        const options = (row.options ?? []).map(String);
+        const labels = await Promise.all(options.map(async (o) => {
+          try { return typeof row.labelResolver === 'function' ? String(await row.labelResolver(o)) : o; }
+          catch { return o; }
+        }));
+        const v = await valueOf(f, row);
+        const value = (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).map(String);
+        return { kind: 'select', ...base, options: options.map((value, i) => ({ value, label: labels[i] })), multi: !!row.allowsMultiselect, value };
+      }
+      case 'stepper':
+        return { kind: 'stepper', ...base, value: Number(await valueOf(f, row)) || 0, min: num(row.min), max: num(row.max), step: num(row.step) };
+      case 'switch':
+        return { kind: 'switch', ...base, value: !!(await valueOf(f, row)) };
+      case 'inputField':
+      case 'secureInputField':
+        return { kind: 'input', ...base, secure: row.__dui === 'secureInputField', value: str(await valueOf(f, row)) ?? '' };
+      case 'oAuthButton':
+      case 'oauthButton': {
+        const rt = row.responseType ?? {};
+        return {
+          kind: 'oauth', ...base,
+          oauth: {
+            authorize_endpoint: String(row.authorizeEndpoint ?? ''),
+            client_id: String(row.clientId ?? ''),
+            redirect_uri: str(row.redirectUri),
+            scopes: Array.isArray(row.scopes) ? row.scopes.map(String) : [],
+            response_type: {
+              type: String(rt.type ?? 'token'),
+              token_endpoint: str(rt.tokenEndpoint),
+              pkce_code_length: num(rt.pkceCodeLength),
+              pkce_code_method: str(rt.pkceCodeMethod),
+              form_encode_grant: !!rt.formEncodeGrant,
+            },
+          },
+        };
+      }
+      default:
+        return { kind: 'unknown', ...base };
+    }
+  };
+
+  // Rows are asked for again on every render, like Paperback reloading a
+  // form after a change; sections only when `reload` is set.
+  const renderForm = async (handle, reload = false) => {
+    const f = formAt(handle);
+    if (!f.sections || reload) {
+      f.sections = (await f.form.sections()) ?? [];
+      if (reload) f.edits.clear();
+    }
+    const sections = f.sections;
+    const rows = new Map();
+    const out = [];
+    for (const section of sections) {
+      if (!section || section.isHidden) continue;
+      const list = (await section._rows()) ?? [];
+      const views = [];
+      for (const row of list) {
+        if (!row || row.id === undefined) continue;
+        rows.set(String(row.id), row);
+        views.push(await renderRow(f, row));
+      }
+      out.push({ id: String(section.id ?? ''), header: str(section.header), footer: str(section.footer), rows: views });
+    }
+    f.rows = rows;
+    return { handle: Number(handle), submittable: typeof f.form.onSubmit === 'function', sections: out };
+  };
+
+  const need = (m) => {
+    if (typeof instance[m] !== 'function') throw new Error(`${sourceId} does not implement ${m}`);
+    return instance[m].bind(instance);
+  };
+  const duiActions = {
+    // Opens the source's settings/account menu.
+    __sourceMenu: async () => renderForm(openForm(await need('getSourceMenu')())),
+    __progressForm: async (mangaId) => renderForm(openForm(await need('getMangaProgressManagementForm')(String(mangaId)))),
+    __duiRender: (handle, reload) => renderForm(handle, !!reload),
+    __duiSet: async (handle, id, value) => {
+      const f = formAt(handle);
+      const row = rowAt(f, id);
+      if (isBinding(row.value)) {
+        await row.value.set(value);
+        f.edits.delete(row.id);
+      } else {
+        f.edits.set(row.id, value);
+      }
+      return renderForm(handle);
+    },
+    __duiTap: async (handle, id) => {
+      const f = formAt(handle);
+      const row = rowAt(f, id);
+      if (typeof row.onTap === 'function') await row.onTap();
+      return renderForm(handle);
+    },
+    __duiOpen: async (handle, id) => {
+      const row = rowAt(formAt(handle), id);
+      return renderForm(openForm(row.form));
+    },
+    __duiOAuth: async (handle, id, args) => {
+      const row = rowAt(formAt(handle), id);
+      await row.successHandler(...(args ?? []));
+      return renderForm(handle);
+    },
+    __duiSubmit: async (handle) => {
+      const f = formAt(handle);
+      if (typeof f.form.onSubmit !== 'function') return null;
+      const values = {};
+      for (const row of f.rows.values()) if (INPUTS.has(row.__dui)) values[row.id] = await valueOf(f, row);
+      await f.form.onSubmit(values);
+      return null;
+    },
+    __duiClose: (handle) => {
+      forms.delete(Number(handle));
+      return null;
+    },
+    // Runs the tracker's queue over `actions` (read actions from the host).
+    // Returns which were discarded (done) and which should be retried.
+    __processQueue: async (actions) => {
+      const objects = (actions ?? []).map((a) => Object.freeze({
+        mangaId: String(a.tracker_manga_id),
+        sourceMangaId: String(a.source_manga_id),
+        sourceChapterId: String(a.source_chapter_id),
+        sourceId: String(a.source_id),
+        chapterNumber: Number(a.chapter_number),
+        volumeNumber: Number(a.volume_number ?? 0),
+        readTime: new Date(a.read_at),
+      }));
+      const ids = new Map(objects.map((o, i) => [o, actions[i].id]));
+      // Extensions may pass back a copy of the action; match it by content.
+      const idOf = (o) => ids.get(o) ?? actions.find((a) => String(a.source_chapter_id) === String(o?.sourceChapterId)
+        && String(a.tracker_manga_id) === String(o?.mangaId))?.id;
+      const discarded = new Set();
+      const retried = new Set();
+      await need('processChapterReadActionQueue')({
+        queuedChapterReadActions: async () => objects.slice(),
+        discardChapterReadAction: async (o) => { const id = idOf(o); if (id !== undefined) { discarded.add(id); retried.delete(id); } },
+        retryChapterReadAction: async (o) => { const id = idOf(o); if (id !== undefined && !discarded.has(id)) retried.add(id); },
+      });
+      return { discarded: [...discarded], retried: [...retried] };
+    },
+  };
 
   Object.defineProperty(g, 'App', { value: App, writable: false, configurable: false, enumerable: false });
 
@@ -270,6 +464,7 @@
         if (!instance) throw new Error('source is not loaded');
         const args = JSON.parse(argsJson);
         if (method === '__prepareImage') return prepareImage(String(args[0]));
+        if (Object.prototype.hasOwnProperty.call(duiActions, method)) return duiActions[method](...args);
         if (method === 'getHomePageSections') {
           return instance.getHomePageSections((section) => {
             try { native.emit(callId, JSON.stringify(section)); }

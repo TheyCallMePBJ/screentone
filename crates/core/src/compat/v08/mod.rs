@@ -8,11 +8,13 @@ use serde::de::DeserializeOwned;
 
 use crate::{
     Error, Result,
+    form::{Form, FormAction},
     net::{HttpClient, HttpRequest, HttpResponse},
     runtime::{HostConfig, JsHost},
     source::{
-        Capabilities, Chapter, Cursor, HomeSection, Manga, MangaTile, Page, SearchField,
-        SearchQuery, Source, SourceMeta, TagSection,
+        Capabilities, Chapter, Cursor, HomeSection, Manga, MangaTile, Page, ReadAction,
+        ReadActionOutcome, SearchField, SearchQuery, Source, SourceMeta, TagSection,
+        TrackedProgress,
     },
     state::StateStore,
 };
@@ -287,5 +289,45 @@ impl Source for V08Source {
             .call("getCloudflareBypassRequest", serde_json::json!([]))
             .await?;
         Ok(request.map(Into::into))
+    }
+
+    async fn source_menu(&self) -> Result<Form> {
+        self.require(self.caps().source_menu, "source menu")?;
+        self.call("__sourceMenu", serde_json::json!([])).await
+    }
+
+    async fn form_action(&self, handle: u64, action: &FormAction) -> Result<Option<Form>> {
+        let (method, args) = match action {
+            FormAction::Render { reload } => ("__duiRender", serde_json::json!([handle, reload])),
+            FormAction::Set { row, value } => ("__duiSet", serde_json::json!([handle, row, value])),
+            FormAction::Tap { row } => ("__duiTap", serde_json::json!([handle, row])),
+            FormAction::Open { row } => ("__duiOpen", serde_json::json!([handle, row])),
+            FormAction::OAuthSuccess { row, tokens } => {
+                ("__duiOAuth", serde_json::json!([handle, row, tokens]))
+            }
+            FormAction::Submit => ("__duiSubmit", serde_json::json!([handle])),
+            FormAction::Close => ("__duiClose", serde_json::json!([handle])),
+        };
+        self.call(method, args).await
+    }
+
+    async fn tracked_progress(&self, manga_id: &str) -> Result<Option<TrackedProgress>> {
+        self.require(self.caps().tracking, "tracking")?;
+        let progress: Option<wire::MangaProgress> = self
+            .call("getMangaProgress", serde_json::json!([manga_id]))
+            .await?;
+        Ok(progress.map(Into::into))
+    }
+
+    async fn progress_form(&self, manga_id: &str) -> Result<Form> {
+        self.require(self.caps().tracking, "tracking")?;
+        self.call("__progressForm", serde_json::json!([manga_id]))
+            .await
+    }
+
+    async fn process_read_actions(&self, actions: &[ReadAction]) -> Result<ReadActionOutcome> {
+        self.require(self.caps().tracking, "tracking")?;
+        self.call("__processQueue", serde_json::json!([actions]))
+            .await
     }
 }

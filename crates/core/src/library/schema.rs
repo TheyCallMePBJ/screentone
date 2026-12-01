@@ -51,6 +51,34 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (source_id, scope, key)
     );
     ",
+    // 2: tracker links and the queue of read chapters to sync to trackers.
+    "
+    CREATE TABLE tracker_links (
+        source_id        TEXT NOT NULL,
+        manga_id         TEXT NOT NULL,
+        tracker_id       TEXT NOT NULL,
+        tracker_manga_id TEXT NOT NULL,
+        title            TEXT NOT NULL DEFAULT '',  -- the tracker's title
+        linked_at        INTEGER NOT NULL,
+        PRIMARY KEY (source_id, manga_id, tracker_id)
+    );
+    CREATE TABLE tracker_queue (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        tracker_id       TEXT NOT NULL,
+        tracker_manga_id TEXT NOT NULL,
+        source_id        TEXT NOT NULL,
+        manga_id         TEXT NOT NULL,
+        chapter_id       TEXT NOT NULL,
+        chapter_number   REAL NOT NULL,
+        volume_number    REAL,
+        read_at          INTEGER NOT NULL,
+        attempts         INTEGER NOT NULL DEFAULT 0,
+        next_attempt     INTEGER NOT NULL DEFAULT 0,
+        last_error       TEXT,
+        UNIQUE (tracker_id, tracker_manga_id, source_id, manga_id, chapter_id)
+    );
+    CREATE INDEX tracker_queue_due ON tracker_queue (next_attempt);
+    ",
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {

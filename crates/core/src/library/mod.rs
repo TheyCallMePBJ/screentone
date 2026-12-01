@@ -7,6 +7,7 @@
 
 mod schema;
 mod secret;
+mod tracking;
 
 use std::{
     path::Path,
@@ -18,6 +19,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 pub use secret::{KeyLocation, KeySource};
+pub use tracking::TrackerLink;
 
 use crate::{
     Result,
