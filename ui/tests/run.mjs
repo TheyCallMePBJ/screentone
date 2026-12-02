@@ -300,6 +300,29 @@ await scenario('back and forward', async () => {
   await r.close();
 });
 
+await scenario('layout uses the window', async () => {
+  const setup = [['save', 'm1'], ['save', 'm2', { title: 'Another' }], ['progress', 'm1', 'c2', 9, 30]];
+  for (const [w, h, name] of [[2560, 1440, 'wide'], [1080, 1920, 'tall'], [1280, 860, 'normal']]) {
+    const page = await open('', { setup });
+    await page.setViewport({ width: w, height: h });
+    await until(async () => (await page.$$('a.cover')).length >= 3);
+    await sleep(200);
+    const right = await page.$eval('.check .btn', (b) => b.getBoundingClientRect().right);
+    check(`${name}: header reaches the right edge`, w - right < 60, `${right} of ${w}`);
+    const cover = await page.$eval('a.cover', (c) => c.getBoundingClientRect().width);
+    check(`${name}: cover size fits the window`, cover >= 128 && cover <= 260, String(cover));
+    await shot(page, `layout-library-${name}`);
+    await page.evaluate(() => (location.hash = '#/browse/Mock'));
+    await until(async () => (await text(page, 'section h2')).length === 2);
+    await sleep(200);
+    await shot(page, `layout-browse-${name}`);
+    await page.evaluate(() => (location.hash = '#/manga/Mock/m1'));
+    await until(async () => (await text(page, '.chapters li')).length);
+    await shot(page, `layout-manga-${name}`);
+    await page.close();
+  }
+});
+
 // ---- reading (Milestone 1) ------------------------------------------------------------------
 
 await scenario('strip reader', async () => {

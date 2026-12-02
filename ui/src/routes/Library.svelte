@@ -212,7 +212,7 @@
   .row {
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: 132px;
+    grid-auto-columns: var(--cover);
     gap: 14px;
     overflow-x: auto;
     padding-bottom: 6px;

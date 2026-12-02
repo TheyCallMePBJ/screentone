@@ -156,7 +156,7 @@
   .shelf {
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: 140px;
+    grid-auto-columns: var(--cover);
     gap: 14px;
     overflow-x: auto;
     padding-bottom: 8px;

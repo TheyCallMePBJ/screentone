@@ -86,7 +86,7 @@
 
 <style>
   section {
-    max-width: 760px;
+    max-width: 1100px;
     margin-bottom: 24px;
   }
   h2 {

@@ -135,6 +135,9 @@
     <button class="btn ghost" onclick={back} aria-label="Back">←</button>
   </div>
 
+  <!-- Wide windows: details on the left, chapters beside them. -->
+  <div class="layout">
+  <div class="info">
   {#if detailsError}
     <ErrorNotice error={detailsError} {source} onretry={() => { loadDetails(); loadChapters(true); }} />
   {:else if !details}
@@ -186,6 +189,7 @@
     </div>
     <Tracking {source} {manga} title={details.titles[0] ?? manga} cover={details.image} />
   {/if}
+  </div>
 
   <section class="chapters">
     <div class="chapters-head">
@@ -237,6 +241,7 @@
       </ul>
     {/if}
   </section>
+  </div>
 </div>
 
 <style>
@@ -247,7 +252,7 @@
   }
   .cover {
     flex: none;
-    width: 220px;
+    width: calc(var(--cover) * 1.4);
     aspect-ratio: 2 / 3;
     border-radius: var(--radius);
     overflow: hidden;
@@ -263,7 +268,7 @@
   .about {
     min-width: 0;
     flex: 1;
-    max-width: 820px;
+    max-width: 1000px;
   }
   .alt {
     margin: 6px 0 0;
@@ -296,7 +301,7 @@
   }
   .chapters {
     margin-top: 32px;
-    max-width: 900px;
+    max-width: 1100px;
   }
   .chapters-head {
     display: flex;
@@ -383,6 +388,18 @@
   .small {
     font-size: 0.85rem;
     white-space: nowrap;
+  }
+  @media (min-width: 1600px) {
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+      gap: 40px;
+      align-items: start;
+    }
+    .chapters {
+      margin-top: 0;
+      max-width: none;
+    }
   }
   @media (max-width: 700px) {
     .hero {

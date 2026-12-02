@@ -128,14 +128,14 @@
   .shelf {
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: 140px;
+    grid-auto-columns: var(--cover);
     gap: 14px;
     overflow-x: auto;
     padding-bottom: 8px;
     scroll-snap-type: x proximity;
   }
   .featured .shelf {
-    grid-auto-columns: 190px;
+    grid-auto-columns: calc(var(--cover) * 1.35);
   }
   .item {
     scroll-snap-align: start;

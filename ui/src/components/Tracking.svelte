@@ -230,7 +230,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
-    max-width: 760px;
+    max-width: 1100px;
   }
   .tracking li {
     display: flex;
