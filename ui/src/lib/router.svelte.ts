@@ -35,7 +35,16 @@ function saveEntry(entry: EntryState) {
   history.replaceState({ ...(history.state ?? {}), screentone: $state.snapshot(entry) }, '', location.href);
 }
 
+const leaving: ((hash: string) => void)[] = [];
+
+/** Calls `f` with a page's hash as it's left, while it's still on screen
+ *  (the next page renders after). */
+export function onLeave(f: (hash: string) => void) {
+  leaving.push(f);
+}
+
 function parse() {
+  if (lastHash !== null && lastHash !== (location.hash || '#/')) for (const f of leaving) f(lastHash);
   const hash = location.hash.replace(/^#/, '') || '/';
   const [path, query = ''] = hash.split('?', 2);
   route.path = path

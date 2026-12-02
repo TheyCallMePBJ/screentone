@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { route, href, setEntryTab } from './lib/router.svelte';
+  import { route, href, onLeave, setEntryTab } from './lib/router.svelte';
   import SearchAll from './routes/SearchAll.svelte';
   import Browse from './routes/Browse.svelte';
   import Library from './routes/Library.svelte';
@@ -38,38 +38,27 @@
   // Pages open at the top, or where they were left when coming back.
   let main = $state<HTMLElement>();
   const scrolls = new Map<string, number>();
-  /** The page scroll positions are saved for. Not `location.hash`: that
-   *  changes before the page does, and scroll events in between belong to
-   *  the old page. */
-  let shownPage = location.hash;
-  /** Set while a page is being shown: scrolling then is the page changing
-   *  (or being restored), not the user. */
-  let restoring = 0;
-  let restoringNow = false;
+  // A page's position is taken as it's left, before the next page replaces
+  // it (not from scroll events, whose timing varies with the machine).
+  onLeave((hash) => {
+    if (main) scrolls.set(hash, main.scrollTop);
+  });
   $effect(() => {
     void p;
-    untrack(() => {
-      shownPage = location.hash;
-      restoreScroll(scrolls.get(shownPage) ?? 0);
-    });
+    untrack(() => restoreScroll(scrolls.get(location.hash || '#/') ?? 0));
   });
+  let restoring = 0;
   function restoreScroll(target: number) {
     const id = ++restoring;
-    restoringNow = true;
     const started = performance.now();
     const step = () => {
       if (id !== restoring) return;
       // Wait (briefly) for the page to be tall enough.
-      if (!main || main.scrollHeight - main.clientHeight >= target || performance.now() - started > 1500) {
+      if (!main || main.scrollHeight - main.clientHeight >= target || performance.now() - started > 3000) {
         main?.scrollTo({ top: target });
-        // Let the scroll events this causes go by.
-        requestAnimationFrame(() => requestAnimationFrame(() => id === restoring && (restoringNow = false)));
       } else requestAnimationFrame(step);
     };
     step();
-  }
-  function onscroll() {
-    if (main && !restoringNow) scrolls.set(shownPage, main.scrollTop);
   }
 </script>
 
@@ -105,7 +94,7 @@
         <span>Sources</span>
       </a>
     </nav>
-    <main bind:this={main} {onscroll}>
+    <main bind:this={main}>
       {#if p.length === 0}
         <Library />
       {:else if p[0] === 'updates' && p.length === 1}

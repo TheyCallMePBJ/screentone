@@ -165,6 +165,7 @@ await scenario('search', async () => {
 
 await scenario('places are kept across tabs', async () => {
   const page = await open('browse');
+  if (process.env.SLOW) await page.emulateCPUThrottling(+process.env.SLOW);
   await until(async () => (await text(page, '.source .name')).length);
   await page.click('.source');
   await until(async () => (await text(page, 'section h2')).length === 2);
