@@ -212,3 +212,67 @@ pub async fn set_default_manga_settings(
         .library
         .set_meta(DEFAULT_SETTINGS, &settings.to_string())?)
 }
+
+/// Adds another source's copy of a series to the series' library entry
+/// (`source`/`manga` being any of its titles). Its chapters are fetched, and
+/// chapters read on either side count on both. Returns the title's state.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn attach_source(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    source: String,
+    manga: String,
+    other_source: String,
+    other_manga: String,
+    title: String,
+    cover: String,
+) -> AppResult<MangaState> {
+    let lib = &state.library;
+    lib.remember(&other_source, &other_manga, &title, &cover)?;
+    lib.add_source(&source, &manga, &other_source, &other_manga)?;
+    if let Err(e) = store_chapters(&state, &other_source, &other_manga).await {
+        // Attached anyway; the next update check fills the list in.
+        tracing::warn!(%other_source, %other_manga, "couldn't fetch chapters: {}", e.message);
+    }
+    notify_changed(&app);
+    manga_state(state, source, manga).await
+}
+
+/// Detaches a title from its series' entry (it stays a title of its own).
+#[tauri::command]
+pub async fn detach_source(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    source: String,
+    manga: String,
+) -> AppResult<MangaState> {
+    state.library.remove_source(&source, &manga)?;
+    notify_changed(&app);
+    manga_state(state, source, manga).await
+}
+
+/// Makes a title the main one of its series' entry (its title and cover
+/// show in the library).
+#[tauri::command]
+pub async fn set_main_source(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    source: String,
+    manga: String,
+) -> AppResult<MangaState> {
+    state.library.set_main_source(&source, &manga)?;
+    notify_changed(&app);
+    manga_state(state, source, manga).await
+}
+
+/// What titles start with (see [`manga_settings`]).
+#[tauri::command]
+pub async fn default_manga_settings(
+    state: AppStateRef<'_>,
+) -> AppResult<Option<serde_json::Value>> {
+    Ok(state
+        .library
+        .meta(DEFAULT_SETTINGS)?
+        .and_then(|s| serde_json::from_str(&s).ok()))
+}

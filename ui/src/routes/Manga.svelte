@@ -6,6 +6,7 @@
   import ErrorNotice from '../components/ErrorNotice.svelte';
   import Spinner from '../components/Spinner.svelte';
   import Tracking from '../components/Tracking.svelte';
+  import SourcesPanel from '../components/SourcesPanel.svelte';
   import { titleSettings } from '../lib/settings.svelte';
 
   let { source, manga }: { source: string; manga: string } = $props();
@@ -187,6 +188,7 @@
         {/each}
       </div>
     </div>
+    <SourcesPanel {source} {manga} title={details.titles[0] ?? manga} {saved} onchange={(s) => (saved = s)} />
     <Tracking {source} {manga} title={details.titles[0] ?? manga} cover={details.image} />
   {/if}
   </div>

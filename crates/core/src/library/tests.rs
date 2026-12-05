@@ -384,3 +384,145 @@ fn manga_settings_are_per_title() {
         .unwrap();
     assert_eq!(l.manga_settings("S", "a").unwrap(), None);
 }
+
+/// "A"/"a" (in the library) and "B"/"b": the same series on two sources,
+/// chapters 1..=n with ids prefixed by the source.
+fn two_sources(n: u32) -> Library {
+    let l = lib();
+    for (s, m, title) in [("A", "a", "On A"), ("B", "b", "On B")] {
+        l.remember(s, m, title, "").unwrap();
+        let list: Vec<_> = (1..=n).map(|i| ch(&format!("{s}{i}"), i as f64)).collect();
+        l.sync_chapters(s, m, &list).unwrap();
+    }
+    l.set_in_library("A", "a", true).unwrap();
+    l
+}
+
+fn read_ids(l: &Library, source: &str, manga: &str) -> Vec<String> {
+    let mut ids: Vec<_> = l
+        .progress(source, manga)
+        .unwrap()
+        .into_iter()
+        .filter(|p| p.read)
+        .map(|p| p.chapter_id)
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn several_sources_make_one_entry_with_shared_progress() {
+    let l = two_sources(5);
+    l.set_read("A", "a", &["A1".into()], true).unwrap();
+    l.add_source("A", "a", "B", "b").unwrap();
+    // What was read on A counts on B.
+    assert_eq!(read_ids(&l, "B", "b"), ["B1"]);
+
+    let entries = l.library().unwrap();
+    assert_eq!(entries.len(), 1);
+    let e = &entries[0];
+    assert_eq!((e.title.as_str(), e.manga_id.as_str()), ("On A", "a"));
+    assert_eq!(
+        e.sources,
+        [SourceRef::new("A", "a"), SourceRef::new("B", "b")]
+    );
+
+    // Reading on B: shared with A, and the entry continues on B.
+    l.save_progress("B", "b", "B2", 9, 10).unwrap();
+    assert_eq!(read_ids(&l, "A", "a"), ["A1", "A2"]);
+    let e = &l.library().unwrap()[0];
+    assert_eq!(e.reading, SourceRef::new("B", "b"));
+    assert_eq!(e.resume.as_ref().unwrap().chapter.id, "B3");
+    assert_eq!(e.unread, 3);
+    // Unmarking is shared too.
+    l.set_read("A", "a", &["A2".into()], false).unwrap();
+    assert_eq!(read_ids(&l, "B", "b"), ["B1"]);
+
+    // A source's page knows its group and library state.
+    let b = l.entry("B", "b").unwrap().unwrap();
+    assert!(b.in_library);
+    assert_eq!(b.sources.len(), 2);
+    // History shows the series once.
+    let h = l.history(10).unwrap();
+    assert_eq!(h.len(), 1);
+    assert_eq!(h[0].manga_id, "a");
+}
+
+#[test]
+fn a_chapter_is_new_once_across_sources() {
+    let l = two_sources(3);
+    l.add_source("A", "a", "B", "b").unwrap();
+    let four = |s: &str| {
+        (1..=4)
+            .map(|i| ch(&format!("{s}{i}"), i as f64))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(l.sync_chapters("B", "b", &four("B")).unwrap().len(), 1);
+    assert_eq!(l.sync_chapters("A", "a", &four("A")).unwrap().len(), 0);
+    let updates = l.updates(10).unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].title, "On A");
+    assert_eq!(updates[0].source_id, "B");
+    // Both sources are checked for updates.
+    let mut targets: Vec<_> = l
+        .check_targets()
+        .unwrap()
+        .into_iter()
+        .map(|e| e.source_id)
+        .collect();
+    targets.sort();
+    assert_eq!(targets, ["A", "B"]);
+    assert_eq!(l.library().unwrap()[0].new, 1);
+}
+
+#[test]
+fn trackers_and_settings_belong_to_the_series() {
+    let l = two_sources(3);
+    l.add_source("A", "a", "B", "b").unwrap();
+    l.link_tracker("B", "b", "MAL", "42", "T").unwrap();
+    assert_eq!(l.tracker_links("A", "a").unwrap().len(), 1);
+    // Read on B: queued for the series' link.
+    assert_eq!(l.queue_read("B", "b", &["B2".into()]).unwrap(), 1);
+    assert_eq!(l.tracker_links("A", "a").unwrap()[0].pending, 1);
+    l.set_manga_settings("B", "b", Some(&serde_json::json!({ "mode": "paged" })))
+        .unwrap();
+    assert!(l.manga_settings("A", "a").unwrap().is_some());
+
+    // Making B main moves the entry, links and settings over.
+    l.set_main_source("B", "b").unwrap();
+    let e = &l.library().unwrap()[0];
+    assert_eq!((e.source_id.as_str(), e.title.as_str()), ("B", "On B"));
+    assert_eq!(e.sources[1], SourceRef::new("A", "a"));
+    assert_eq!(l.tracker_links("B", "b").unwrap().len(), 1);
+    assert!(l.manga_settings("B", "b").unwrap().is_some());
+
+    // Removing the main source: the other one carries on alone.
+    l.remove_source("B", "b").unwrap();
+    let e = &l.library().unwrap()[0];
+    assert_eq!(e.source_id, "A");
+    assert_eq!(e.sources.len(), 1);
+    assert_eq!(l.tracker_links("A", "a").unwrap().len(), 1);
+    assert_eq!(l.tracker_links("B", "b").unwrap().len(), 0);
+}
+
+#[test]
+fn adding_a_saved_title_merges_the_entries() {
+    let l = two_sources(2);
+    l.set_in_library("B", "b", true).unwrap();
+    assert_eq!(l.library().unwrap().len(), 2);
+    l.add_source("A", "a", "B", "b").unwrap();
+    assert_eq!(l.library().unwrap().len(), 1);
+}
+
+#[test]
+fn unnumbered_chapters_are_not_shared() {
+    let l = lib();
+    for (s, m) in [("A", "a"), ("B", "b")] {
+        l.remember(s, m, "", "").unwrap();
+        let list: Vec<_> = (1..=3).map(|i| ch(&format!("{s}{i}"), 0.0)).collect();
+        l.sync_chapters(s, m, &list).unwrap();
+    }
+    l.add_source("A", "a", "B", "b").unwrap();
+    l.set_read("A", "a", &["A1".into()], true).unwrap();
+    assert!(read_ids(&l, "B", "b").is_empty());
+}

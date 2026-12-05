@@ -324,6 +324,71 @@ await scenario('layout uses the window', async () => {
   }
 });
 
+await scenario('settings page', async () => {
+  const page = await open('', { defaultSettings: { mode: 'paged' } });
+  await page.click('nav .settings-tab');
+  await until(async () => (await hash(page)) === '#/settings');
+  await until(async () => (await page.$$('[data-setting]')).length);
+  const checked = (k) => page.$eval(`[data-setting="${k}"] input:checked`, (i) => i.value);
+  check('Settings tab lit', (await text(page, 'nav .tab.active'))[0] === 'Settings');
+  check('shows the saved default mode', (await checked('mode')) === 'paged');
+  await page.click('[data-setting="mode"] input[value="strip"]');
+  await page.click('[data-setting="direction"] input[value="ltr"]');
+  await page.click('[data-setting="chapterOrder"] input[value="oldest"]');
+  await until(async () => (await page.evaluate(() => window.__fake.defaults()))?.chapterOrder === 'oldest');
+  const d = await page.evaluate(() => window.__fake.defaults());
+  check('defaults saved', d.mode === 'strip' && d.direction === 'ltr' && d.chapterOrder === 'oldest', JSON.stringify(d));
+  check('one mode checked', (await page.$$('[data-setting="mode"] input:checked')).length === 1);
+  check('storage moved here', (await text(page, '.line span'))[0]?.startsWith('Image cache'));
+  await shot(page, 'settings');
+
+  // New defaults apply to titles that didn't change their own.
+  await page.evaluate(() => (location.hash = '#/manga/Mock/m1'));
+  await until(async () => (await text(page, '.chapters li')).length);
+  check('chapter order default applied', (await text(page, '.chapters-head button'))[0] === 'Oldest first');
+  await page.close();
+});
+
+await scenario('one series from several sources', async () => {
+  const page = await open('manga/Mock/m1', { otherSources: ['Other', 'Third'], setup: [['save', 'm1']] });
+  await until(async () => (await text(page, '.sources li')).length);
+  check('sources panel for a library title', (await text(page, '.sources li .name')).join() === 'Mock Source');
+  await clickText(page, '.chapters li button', 'Read up to here');
+  await until(() => page.evaluate(() => [...document.querySelectorAll('.chapters li.read')].length > 0));
+
+  await clickText(page, '.sources .btn', 'Add another source');
+  await until(async () => (await page.$$('dialog .group[data-source="Other"] .result')).length);
+  check('searches the other sources with the title', (await page.$eval('dialog .search input', (i) => i.value)) === 'Manga m1');
+  check('sources already added are left out', !(await page.$('dialog .group[data-source="Mock"]')));
+  await shot(page, 'add-source');
+  await page.click('dialog .group[data-source="Other"] .result');
+  await until(async () => (await text(page, '.sources li')).length === 2);
+  check('panel lists both', (await text(page, '.sources li .name')).join() === 'Mock Source,Other Source');
+  check('first is main', (await text(page, '.sources li .badge'))[0] === 'Main');
+  const attach = (await calls(page, 'attach_source'))[0];
+  check('attach sent the picked title', attach?.otherSource === 'Other' && attach.otherManga === 's1-0', JSON.stringify(attach));
+
+  // The other source's page: same entry, read chapters shared.
+  const before = await page.evaluate(() => history.length);
+  await page.click('.sources li a.name');
+  await until(async () => (await hash(page)).startsWith('#/manga/Other/'));
+  await until(async () => (await text(page, '.chapters li')).length);
+  check('switching sources replaces the page in history', (await page.evaluate(() => history.length)) === before);
+  check('in library from the other source too', (await text(page, '.actions button'))[0] === '✓ In library');
+  const readHere = await page.$$eval('.chapters li.read', (e) => e.length);
+  check('chapters read on Mock count here', readHere > 0, String(readHere));
+  check('library shows one entry', (await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('library'))).length === 1);
+
+  await until(async () => (await text(page, '.sources .btn')).includes('Make main'));
+  await clickText(page, '.sources .btn', 'Make main');
+  await until(async () => (await text(page, '.sources li .name'))[0] === 'Other Source');
+  check('made main', (await text(page, '.sources li .name')).join() === 'Other Source,Mock Source');
+  await clickText(page, '.sources .btn', 'Remove');
+  await until(async () => (await text(page, '.sources li')).length <= 1);
+  check('removed the source from the series', (await text(page, '.sources li')).length <= 1);
+  await page.close();
+});
+
 // ---- reading (Milestone 1) ------------------------------------------------------------------
 
 await scenario('strip reader', async () => {

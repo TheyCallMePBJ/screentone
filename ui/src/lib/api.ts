@@ -176,6 +176,15 @@ export interface LibraryEntry {
   unread: number;
   new: number;
   resume: Resume | null;
+  /** The sources the series is read from, the main title first. */
+  sources: SourceRef[];
+  /** Which of `sources` the counts and `resume` are for (read from last). */
+  reading: SourceRef;
+}
+
+export interface SourceRef {
+  source_id: string;
+  manga_id: string;
 }
 
 export interface MangaState {
@@ -358,6 +367,12 @@ export const api = {
   setMangaSettings: (source: string, manga: string, settings: object | null) =>
     invoke<void>('set_manga_settings', { source, manga, settings }),
   setDefaultMangaSettings: (settings: object) => invoke<void>('set_default_manga_settings', { settings }),
+  defaultMangaSettings: () => invoke<unknown>('default_manga_settings'),
+  /** Adds another source's copy of the series `source`/`manga` belongs to. */
+  attachSource: (source: string, manga: string, otherSource: string, otherManga: string, title: string, cover: string) =>
+    invoke<MangaState>('attach_source', { source, manga, otherSource, otherManga, title, cover }),
+  detachSource: (source: string, manga: string) => invoke<MangaState>('detach_source', { source, manga }),
+  setMainSource: (source: string, manga: string) => invoke<MangaState>('set_main_source', { source, manga }),
 
   sourceMenu: (source: string) => invoke<Form>('source_menu', { source }),
   progressForm: (tracker: string, trackerManga: string) =>

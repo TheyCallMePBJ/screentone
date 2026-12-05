@@ -36,7 +36,7 @@ const builtin: Settings = {
 /** Reader preferences from before settings were per title (localStorage). */
 const LEGACY_KEY = 'screentone.reader';
 
-const shared = $state<{ defaults: Partial<Settings> }>({ defaults: {} });
+const shared = $state<{ defaults: Partial<Settings>; defaultsReady: boolean }>({ defaults: {}, defaultsReady: false });
 let defaultsLoaded = false;
 
 function clean(v: unknown): Partial<Settings> {
@@ -82,6 +82,15 @@ export class TitleSettings {
     this.load();
   }
 
+  /** When this title's settings were last changed here (see `refresh`). */
+  private changedAt = 0;
+
+  /** Reads the stored settings again: a series read from several sources
+   *  shares them, so another source's page may have changed them. */
+  refresh() {
+    if (this.loaded && Date.now() - this.changedAt > 2000) this.load();
+  }
+
   private async load() {
     try {
       const r = await api.mangaSettings(this.source, this.manga);
@@ -102,6 +111,7 @@ export class TitleSettings {
           );
         }
         shared.defaults = defaults;
+        shared.defaultsReady = true;
       }
       // Anything changed while loading wins.
       this.overrides = { ...clean(r.settings), ...this.overrides };
@@ -113,6 +123,7 @@ export class TitleSettings {
   }
 
   private save() {
+    this.changedAt = Date.now();
     api
       .setMangaSettings(this.source, this.manga, $state.snapshot(this.overrides))
       .catch((e) => console.warn('saving title settings failed', e));
@@ -158,6 +169,39 @@ export function titleSettings(source: string, manga: string): TitleSettings {
   if (!s) {
     s = new TitleSettings(source, manga);
     cache.set(k, s);
-  }
+  } else s.refresh();
   return s;
+}
+
+// ---- the defaults (the Settings page) ----
+
+/** The settings titles start with. Loads them on first use. */
+export function defaults(): { values: Settings; loaded: boolean } {
+  if (!defaultsLoaded) {
+    defaultsLoaded = true;
+    api.defaultMangaSettings().then(
+      (d) => {
+        shared.defaults = { ...clean(d), ...shared.defaults };
+        shared.defaultsReady = true;
+      },
+      (e) => {
+        console.warn('loading default settings failed', e);
+        shared.defaultsReady = true;
+      },
+    );
+  }
+  return {
+    get values() {
+      return { ...builtin, ...shared.defaults };
+    },
+    get loaded() {
+      return shared.defaultsReady;
+    },
+  };
+}
+
+/** Changes a default (titles that changed that setting keep theirs). */
+export function setDefault<K extends keyof Settings>(key: K, value: Settings[K]) {
+  shared.defaults = { ...shared.defaults, [key]: value };
+  api.setDefaultMangaSettings($state.snapshot(shared.defaults)).catch((e) => console.warn('saving default settings failed', e));
 }

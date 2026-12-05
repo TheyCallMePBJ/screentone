@@ -5,6 +5,7 @@
 //! One SQLite database. Every method is a few quick queries, so callers on
 //! async tasks call them directly.
 
+mod groups;
 mod schema;
 mod secret;
 mod tracking;
@@ -18,6 +19,7 @@ use std::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+pub use groups::SourceRef;
 pub use secret::{KeyLocation, KeySource};
 pub use tracking::TrackerLink;
 
@@ -75,6 +77,12 @@ pub struct LibraryEntry {
     pub new: u32,
     /// `None` when every chapter is read (or none are known).
     pub resume: Option<Resume>,
+    /// The sources this title is read from (see [`Library::add_source`]),
+    /// the main title first; just this title when there's one.
+    pub sources: Vec<SourceRef>,
+    /// Which of `sources` the counts and `resume` are for: the one read
+    /// from last.
+    pub reading: SourceRef,
 }
 
 /// A chapter an update check found.
@@ -161,11 +169,12 @@ impl Library {
 
     /// The settings changed for a title (a JSON object the app defines), if any.
     pub fn manga_settings(&self, source: &str, manga: &str) -> Result<Option<serde_json::Value>> {
-        let data: Option<String> = self
-            .db()
+        let db = self.db();
+        let main = groups::main_of(&db, source, manga)?;
+        let data: Option<String> = db
             .query_row(
                 "SELECT data FROM manga_settings WHERE source_id = ?1 AND manga_id = ?2",
-                params![source, manga],
+                params![main.source_id, main.manga_id],
                 |r| r.get(0),
             )
             .optional()?;
@@ -181,6 +190,8 @@ impl Library {
         settings: Option<&serde_json::Value>,
     ) -> Result<()> {
         let db = self.db();
+        let main = groups::main_of(&db, source, manga)?;
+        let (source, manga) = (main.source_id.as_str(), main.manga_id.as_str());
         match settings.filter(|v| v.as_object().is_none_or(|o| !o.is_empty())) {
             Some(v) => db.execute(
                 "INSERT INTO manga_settings (source_id, manga_id, data) VALUES (?1, ?2, ?3)
@@ -232,41 +243,89 @@ impl Library {
 
     /// Adds a known title to the library or takes it out. Its chapters and
     /// progress are kept either way.
+    /// (For a title read from several sources, this is about its main title.)
     pub fn set_in_library(&self, source: &str, manga: &str, in_library: bool) -> Result<()> {
-        self.db().execute(
+        let db = self.db();
+        let main = groups::main_of(&db, source, manga)?;
+        db.execute(
             "UPDATE manga SET in_library = ?3,
                added_at = CASE WHEN ?3 THEN coalesce(added_at, ?4) ELSE NULL END
              WHERE source_id = ?1 AND manga_id = ?2",
-            params![source, manga, in_library, now_ms()],
+            params![main.source_id, main.manga_id, in_library, now_ms()],
         )?;
         Ok(())
     }
 
+    /// One title as stored: its own chapters and progress, with the library
+    /// state and sources of its group.
     pub fn entry(&self, source: &str, manga: &str) -> Result<Option<LibraryEntry>> {
         let db = self.db();
-        let mut entries = query_entries(
-            &db,
-            "m.source_id = ?1 AND m.manga_id = ?2",
-            params![source, manga],
-        )?;
-        Ok(entries.pop())
+        let Some(mut e) = one_entry(&db, source, manga)? else {
+            return Ok(None);
+        };
+        let main = groups::main_of(&db, source, manga)?;
+        if !main.is_title(source, manga)
+            && let Some(m) = one_entry(&db, &main.source_id, &main.manga_id)?
+        {
+            e.in_library = m.in_library;
+            e.added_at = m.added_at;
+        }
+        e.sources = groups::members(&db, source, manga)?;
+        e.reading = groups::reading_member(&db, &e.sources)?;
+        Ok(Some(e))
     }
 
-    /// Titles in the library.
+    /// Titles in the library (one entry per series, however many sources).
     pub fn library(&self) -> Result<Vec<LibraryEntry>> {
-        query_entries(&self.db(), "m.in_library = 1", [])
+        let db = self.db();
+        let mut entries = query_entries(&db, "m.in_library = 1", [])?;
+        for e in &mut entries {
+            group_up(&db, e)?;
+        }
+        Ok(entries)
     }
 
     /// Recently read titles, library or not, newest first.
     pub fn history(&self, limit: u32) -> Result<Vec<LibraryEntry>> {
         let db = self.db();
-        let mut entries = query_entries(
+        let read = query_entries(
             &db,
             "m.last_read_at IS NOT NULL ORDER BY m.last_read_at DESC LIMIT ?1",
             params![limit],
         )?;
+        // Titles read from several sources show once, as their main title.
+        let mut seen = std::collections::HashSet::new();
+        let mut entries = Vec::new();
+        for e in read {
+            let main = groups::main_of(&db, &e.source_id, &e.manga_id)?;
+            if !seen.insert(main.clone()) {
+                continue;
+            }
+            let mut m = if main.is_title(&e.source_id, &e.manga_id) {
+                e
+            } else {
+                match one_entry(&db, &main.source_id, &main.manga_id)? {
+                    Some(m) => m,
+                    None => continue,
+                }
+            };
+            group_up(&db, &mut m)?;
+            entries.push(m);
+        }
         entries.sort_by_key(|e| std::cmp::Reverse(e.last_read_at));
         Ok(entries)
+    }
+
+    /// Titles an update check looks at: the library, and the other sources
+    /// of titles read from several.
+    pub fn check_targets(&self) -> Result<Vec<LibraryEntry>> {
+        query_entries(
+            &self.db(),
+            "m.in_library = 1 OR EXISTS (SELECT 1 FROM manga_groups g
+               JOIN manga mm ON mm.source_id = g.main_source AND mm.manga_id = g.main_manga
+               WHERE g.source_id = m.source_id AND g.manga_id = m.manga_id AND mm.in_library = 1)",
+            [],
+        )
     }
 
     /// Notes the result of an update check of a title.
@@ -314,6 +373,8 @@ impl Library {
                 .collect::<rusqlite::Result<_>>()?
         };
         let first_sync = known.is_empty();
+        // A chapter another source of the series already had isn't new.
+        let elsewhere = groups::numbers_elsewhere(&tx, source, manga)?;
         let now = now_ms();
         let mut added = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -328,7 +389,8 @@ impl Library {
                 if !seen.insert(c.id.as_str()) {
                     continue;
                 }
-                let is_new = !first_sync && !known.contains(&c.id);
+                let is_new =
+                    !first_sync && !known.contains(&c.id) && !elsewhere.contains(&c.number);
                 if is_new {
                     added.push(c.clone());
                 }
@@ -353,6 +415,8 @@ impl Library {
                 remove.execute(params![source, manga, id])?;
             }
         }
+        // Chapters read on another source count as read here too.
+        groups::share_all_read(&tx, source, manga)?;
         tx.commit()?;
         Ok(added)
     }
@@ -403,6 +467,9 @@ impl Library {
             "UPDATE manga SET last_read_at = ?3 WHERE source_id = ?1 AND manga_id = ?2",
             params![source, manga, now],
         )?;
+        if finished && !was_read {
+            groups::share_read(&tx, source, manga, &[chapter.to_owned()], true)?;
+        }
         tx.commit()?;
         Ok(finished && !was_read)
     }
@@ -431,6 +498,7 @@ impl Library {
                 stmt.execute(params![source, manga, id, read])?;
             }
         }
+        groups::share_read(&tx, source, manga, chapters, read)?;
         tx.commit()?;
         Ok(())
     }
@@ -442,7 +510,9 @@ impl Library {
         let mut stmt = db.prepare_cached(
             "SELECT c.source_id, c.manga_id, m.title, m.cover, c.data, c.first_seen, coalesce(p.read, 0)
              FROM chapters c
-             JOIN manga m ON m.source_id = c.source_id AND m.manga_id = c.manga_id
+             LEFT JOIN manga_groups g ON g.source_id = c.source_id AND g.manga_id = c.manga_id
+             JOIN manga m ON m.source_id = coalesce(g.main_source, c.source_id)
+               AND m.manga_id = coalesce(g.main_manga, c.manga_id)
              LEFT JOIN progress p ON p.source_id = c.source_id AND p.manga_id = c.manga_id
                AND p.chapter_id = c.chapter_id
              WHERE c.is_new = 1 AND m.in_library = 1
@@ -524,13 +594,58 @@ fn query_entries(
             new: r.get(11)?,
             last_update_at: r.get(12)?,
             resume: None,
+            sources: Vec::new(),
+            reading: SourceRef::new("", ""),
         })
     })?;
     let mut entries: Vec<LibraryEntry> = rows.collect::<rusqlite::Result<_>>()?;
     for e in &mut entries {
         e.resume = resume(db, &e.source_id, &e.manga_id)?;
+        e.reading = SourceRef::new(&e.source_id, &e.manga_id);
+        e.sources = vec![e.reading.clone()];
     }
     Ok(entries)
+}
+
+fn one_entry(db: &Connection, source: &str, manga: &str) -> Result<Option<LibraryEntry>> {
+    Ok(query_entries(
+        db,
+        "m.source_id = ?1 AND m.manga_id = ?2",
+        params![source, manga],
+    )?
+    .pop())
+}
+
+/// Turns a main title's entry into its series' entry: counts and "continue"
+/// from the source read last, newest dates and update news from any.
+fn group_up(db: &Connection, e: &mut LibraryEntry) -> Result<()> {
+    let sources = groups::members(db, &e.source_id, &e.manga_id)?;
+    if sources.len() < 2 {
+        return Ok(());
+    }
+    let reading = groups::reading_member(db, &sources)?;
+    let mut new = 0;
+    for s in &sources {
+        let Some(m) = one_entry(db, &s.source_id, &s.manga_id)? else {
+            continue;
+        };
+        new += m.new;
+        e.last_read_at = e.last_read_at.max(m.last_read_at);
+        e.last_update_at = e.last_update_at.max(m.last_update_at);
+        e.last_checked_at = e.last_checked_at.max(m.last_checked_at);
+        if e.check_error.is_none() {
+            e.check_error = m.check_error.clone();
+        }
+        if *s == reading {
+            e.chapters = m.chapters;
+            e.unread = m.unread;
+            e.resume = m.resume;
+        }
+    }
+    e.new = new;
+    e.sources = sources;
+    e.reading = reading;
+    Ok(())
 }
 
 /// The chapter to continue with: the one read last if it's unfinished, else

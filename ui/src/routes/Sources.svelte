@@ -13,12 +13,10 @@
   /** Source id → action in progress. */
   let busy = $state<Record<string, string>>({});
   let actionError = $state<string | null>(null);
-  let cacheSize = $state<number | null>(null);
 
   async function refresh() {
     [repos, installed] = await Promise.all([api.repos(), api.installedSources()]);
     for (const r of repos) if (!indexes[r]) loadIndex(r);
-    cacheSize = await api.imageCacheSize();
   }
 
   async function loadIndex(repo: string) {
@@ -64,17 +62,6 @@
     await api.removeRepo(url);
     delete indexes[url];
     await refresh();
-  }
-
-  async function clearCache() {
-    await api.clearImageCache();
-    cacheSize = await api.imageCacheSize();
-  }
-
-  function formatBytes(n: number): string {
-    if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-    if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-    return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
   }
 
   /** Simple semver-ish comparison: is `a` newer than `b`? */
@@ -172,14 +159,6 @@
       {/if}
     </section>
   {/each}
-
-  <section>
-    <h2>Storage</h2>
-    <p class="muted">
-      Image cache: {cacheSize === null ? '…' : formatBytes(cacheSize)}
-      <button class="btn small" onclick={clearCache} disabled={!cacheSize}>Clear</button>
-    </p>
-  </section>
 </div>
 
 <style>

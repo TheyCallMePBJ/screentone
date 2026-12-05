@@ -234,7 +234,15 @@ Images are where performance is won or lost:
   chapter lists, read progress, extension state (the 0.8 state manager),
   tracker links, the pending tracker read-action queue, and per-title
   settings (chapter order, reader mode/direction/fit/…; a title stores only
-  what was changed for it and otherwise follows the defaults).
+  what was changed for it and otherwise follows the defaults, which the
+  Settings page edits).
+- **One series, several sources:** a library entry is a main title;
+  other sources' copies of the series can be attached (`manga_groups`).
+  Read state is shared by chapter number (only numbers unique in a title's
+  list, since some sources number everything 0), a chapter is "new" once
+  across the sources, update checks cover all of them, and tracker links
+  and title settings belong to the main title. The library shows counts and
+  "continue" for the source read from last.
   Installed repos and sources stay in `sources/sources.json` next to the
   bundles.
 - Secrets from the state manager's `keychain` (OAuth tokens) are stored
@@ -407,6 +415,9 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
 - [x] Tracker support: link titles to tracker titles from the manga page,
       persisted read-action queue, `processChapterReadActionQueue` shortly
       after reading and on a retry schedule
+- [x] Settings page (reader and chapter-list defaults, storage)
+- [x] One library entry read from several sources, progress shared by
+      chapter number
 
 ### Milestone 3: hardening
 - [ ] Cloudflare flow tested on both platforms, plus the hidden-webview

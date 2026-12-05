@@ -82,7 +82,7 @@ pub async fn run(app: &AppHandle, state: &Arc<AppState>) -> AppResult<CheckSumma
             ..CheckSummary::default()
         });
     };
-    let entries = state.library.library()?;
+    let entries = state.library.check_targets()?;
     let total = entries.len();
     let mut by_source: BTreeMap<String, Vec<LibraryEntry>> = BTreeMap::new();
     for e in entries {

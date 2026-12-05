@@ -1,0 +1,192 @@
+<script lang="ts">
+  // App settings: what titles start with in the reader and chapter list,
+  // and storage.
+  import { api } from '../lib/api';
+  import { defaults, setDefault, type Settings } from '../lib/settings.svelte';
+  import Spinner from '../components/Spinner.svelte';
+
+  const d = defaults();
+  let v = $derived(d.values);
+
+  let cacheSize = $state<number | null>(null);
+  api.imageCacheSize().then((n) => (cacheSize = n), () => {});
+
+  async function clearCache() {
+    await api.clearImageCache();
+    cacheSize = await api.imageCacheSize();
+  }
+
+  function formatBytes(n: number): string {
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+    return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  }
+
+  type Choice<K extends keyof Settings> = { key: K; legend: string; options: [Settings[K], string][] };
+  const choices = [
+    { key: 'mode', legend: 'Mode', options: [['strip', 'Long strip'], ['paged', 'Pages']] },
+    { key: 'direction', legend: 'Page direction', options: [['rtl', 'Right to left'], ['ltr', 'Left to right']] },
+    { key: 'spread', legend: 'Pages shown', options: [['single', 'One'], ['double', 'Two (spread)']] },
+    { key: 'fit', legend: 'Page fit', options: [['height', 'Height'], ['width', 'Width'], ['original', 'Original size']] },
+  ] as Choice<keyof Settings>[];
+</script>
+
+<div class="page narrow">
+  <div class="page-header"><h1>Settings</h1></div>
+
+  {#if !d.loaded}
+    <Spinner />
+  {:else}
+    <section>
+      <h2>Reader</h2>
+      <p class="muted small">
+        What titles open with. A title whose settings you changed in the reader keeps its own (the reader's
+        <em>Reset to defaults</em> brings it back to these).
+      </p>
+      <div class="card">
+        {#each choices as c (c.key)}
+          <div class="setting" data-setting={c.key} role="radiogroup" aria-labelledby="label-{c.key}">
+            <span class="label" id="label-{c.key}">{c.legend}</span>
+            <div class="options">
+              {#each c.options as [value, label] (value)}
+                <label>
+                  <input
+                    type="radio"
+                    name="default-{c.key}"
+                    {value}
+                    checked={v[c.key] === value}
+                    onchange={() => setDefault(c.key, value)}
+                  />
+                  {label}
+                </label>
+              {/each}
+            </div>
+          </div>
+        {/each}
+        <div class="setting" data-setting="stripWidth">
+          <span class="label">Long strip width</span>
+          <div class="options">
+            <input
+              type="range"
+              min="400"
+              max="2000"
+              step="50"
+              value={v.stripWidth || 900}
+              disabled={v.stripWidth === 0}
+              aria-label="Long strip width"
+              onchange={(e) => setDefault('stripWidth', e.currentTarget.valueAsNumber)}
+            />
+            <span class="value">{v.stripWidth ? `${v.stripWidth}px` : 'Full'}</span>
+            <label>
+              <input
+                type="checkbox"
+                checked={v.stripWidth === 0}
+                onchange={(e) => setDefault('stripWidth', e.currentTarget.checked ? 0 : 900)}
+              />
+              Full width
+            </label>
+          </div>
+        </div>
+        <div class="setting" data-setting="stripGap">
+          <span class="label">Gap between strip pages</span>
+          <div class="options">
+            <input
+              type="range"
+              min="0"
+              max="40"
+              step="2"
+              value={v.stripGap}
+              aria-label="Gap between strip pages"
+              onchange={(e) => setDefault('stripGap', e.currentTarget.valueAsNumber)}
+            />
+            <span class="value">{v.stripGap}px</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Chapter list</h2>
+      <div class="card">
+        <div class="setting" data-setting="chapterOrder" role="radiogroup" aria-labelledby="label-order">
+          <span class="label" id="label-order">Order</span>
+          <div class="options">
+            {#each [['newest', 'Newest first'], ['oldest', 'Oldest first']] as const as [value, label] (value)}
+              <label>
+                <input
+                  type="radio"
+                  name="default-chapterOrder"
+                  {value}
+                  checked={v.chapterOrder === value}
+                  onchange={() => setDefault('chapterOrder', value)}
+                />
+                {label}
+              </label>
+            {/each}
+          </div>
+        </div>
+      </div>
+    </section>
+  {/if}
+
+  <section>
+    <h2>Storage</h2>
+    <div class="card">
+      <div class="line">
+        <span>Image cache: {cacheSize === null ? '…' : formatBytes(cacheSize)}</span>
+        <button class="btn small" onclick={clearCache} disabled={!cacheSize}>Clear</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<style>
+  .narrow {
+    max-width: 760px;
+  }
+  section {
+    margin-bottom: 28px;
+  }
+  h2 {
+    font-size: 1.1rem;
+    margin: 0 0 6px;
+  }
+  .small {
+    font-size: 0.85rem;
+  }
+  section > p {
+    margin: 0 0 10px;
+  }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .setting,
+  .line {
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .setting + .setting {
+    border-top: 1px solid var(--border);
+  }
+  .options {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .options label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .value {
+    min-width: 4em;
+    color: var(--muted);
+  }
+</style>

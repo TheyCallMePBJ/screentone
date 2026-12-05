@@ -12,11 +12,18 @@
   import Sources from './routes/Sources.svelte';
   import Updates from './routes/Updates.svelte';
   import Reader from './routes/reader/Reader.svelte';
+  import Settings from './routes/Settings.svelte';
 
   let p = $derived(route.path);
   let reading = $derived(p[0] === 'read' && p.length === 4);
-  type Tab = 'library' | 'updates' | 'browse' | 'sources';
-  const roots: Record<Tab, string> = { library: '#/', updates: '#/updates', browse: '#/browse', sources: '#/sources' };
+  type Tab = 'library' | 'updates' | 'browse' | 'sources' | 'settings';
+  const roots: Record<Tab, string> = {
+    library: '#/',
+    updates: '#/updates',
+    browse: '#/browse',
+    sources: '#/sources',
+    settings: '#/settings',
+  };
   /** Each tab's last page, so switching tabs and back returns to it. */
   let last = $state({ ...roots });
   // A title belongs to the tab it was opened from; back/forward bring back
@@ -24,7 +31,13 @@
   let tab = $state<Tab>('library');
   $effect(() => {
     const t: Tab | null =
-      p.length === 0 ? 'library' : p[0] === 'updates' || p[0] === 'sources' ? p[0] : p[0] === 'manga' || p[0] === 'read' ? null : 'browse';
+      p.length === 0
+        ? 'library'
+        : p[0] === 'updates' || p[0] === 'sources' || p[0] === 'settings'
+          ? p[0]
+          : p[0] === 'manga' || p[0] === 'read'
+            ? null
+            : 'browse';
     const saved = route.entry.tab as Tab | undefined;
     untrack(() => {
       tab = t ?? (saved && saved in roots ? saved : tab);
@@ -93,6 +106,15 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v3h14v-3" /></svg>
         <span>Sources</span>
       </a>
+      <a class="tab settings-tab" class:active={tab === 'settings'} href={tabHref('settings')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+          />
+        </svg>
+        <span>Settings</span>
+      </a>
     </nav>
     <main bind:this={main}>
       {#if p.length === 0}
@@ -101,6 +123,8 @@
         <Updates />
       {:else if p[0] === 'browse' && p.length === 1}
         <SourceList />
+      {:else if p[0] === 'settings' && p.length === 1}
+        <Settings />
       {:else if p[0] === 'sources' && p[2] === 'settings' && p.length === 3}
         <SourceSettings source={p[1]} />
       {:else if p[0] === 'sources'}
@@ -170,6 +194,10 @@
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  /* Settings sits at the bottom of the sidebar. */
+  .settings-tab {
+    margin-top: auto;
   }
   .tab:hover {
     background: var(--surface-2);

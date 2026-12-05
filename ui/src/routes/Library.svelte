@@ -95,8 +95,11 @@
   });
 
   function readLink(e: LibraryEntry): string | undefined {
-    return e.resume ? href(['read', e.source_id, e.manga_id, e.resume.chapter.id]) : undefined;
+    return e.resume ? href(['read', e.reading.source_id, e.reading.manga_id, e.resume.chapter.id]) : undefined;
   }
+
+  /** A series read from several sources opens on the one read last. */
+  const pageLink = (e: LibraryEntry) => href(['manga', e.reading.source_id, e.reading.manga_id]);
 
   function subtitle(e: LibraryEntry): string {
     if (!e.resume) return e.chapters ? 'Caught up' : '';
@@ -182,6 +185,7 @@
               tile={{ id: e.manga_id, title: name(e), image: e.cover, subtitle: subtitle(e) }}
               badge={e.unread}
               accent={e.new > 0}
+              link={pageLink(e)}
             />
           {/each}
         </div>

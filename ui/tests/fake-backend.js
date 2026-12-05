@@ -76,9 +76,34 @@
     const next = list.slice(i + 1).find((x) => !prog(s, m).get(x.chapter.id)?.read);
     return next ? { chapter: next.chapter, page: 0, pages: 0, started: true } : null;
   };
+  // Series read from several sources: attached title key -> main title key.
+  const groups = new Map();
+  const mainOf = (s, m) => groups.get(key(s, m)) ?? key(s, m);
+  const members = (s, m) => {
+    const main = mainOf(s, m);
+    return [main, ...[...groups].filter(([, v]) => v === main).map(([k]) => k)].map((k) => {
+      const [source_id, manga_id] = k.split('\u0000');
+      return { source_id, manga_id };
+    });
+  };
+  /** Marks the same-numbered chapters of the series' other titles. */
+  const shareRead = (s, m, ids, read) => {
+    const list = stored.get(key(s, m)) ?? [];
+    const numbers = ids.map((id) => list.find((x) => x.chapter.id === id)?.chapter.number).filter((n) => n !== undefined);
+    for (const o of members(s, m)) {
+      if (o.source_id === s && o.manga_id === m) continue;
+      for (const x of stored.get(key(o.source_id, o.manga_id)) ?? []) {
+        if (!numbers.includes(x.chapter.number)) continue;
+        const pr = prog(o.source_id, o.manga_id);
+        const old = pr.get(x.chapter.id);
+        pr.set(x.chapter.id, { chapter_id: x.chapter.id, page: old?.page ?? 0, pages: old?.pages ?? 0, read, updated_at: old?.updated_at ?? 0 });
+      }
+    }
+  };
   const entry = (s, m) => {
     const e = manga.get(key(s, m));
     if (!e) return null;
+    const main = manga.get(mainOf(s, m));
     const list = stored.get(key(s, m)) ?? [];
     const pr = prog(s, m);
     const unreadList = list.filter((x) => !pr.get(x.chapter.id)?.read);
@@ -90,9 +115,12 @@
       new: unreadList.filter((x) => x.is_new).length,
       last_update_at: news.length ? Math.max(...news.map((x) => x.first_seen)) : null,
       resume: resume(s, m),
+      in_library: main?.in_library ?? e.in_library,
+      sources: members(s, m),
+      reading: { source_id: s, manga_id: m },
     };
   };
-  const library = () => [...manga.values()].filter((e) => e.in_library).map((e) => entry(e.source_id, e.manga_id));
+  const library = () => [...manga.values()].filter((e) => e.in_library && !groups.has(key(e.source_id, e.manga_id))).map((e) => entry(e.source_id, e.manga_id));
 
   // ---- events ---------------------------------------------------------------------
   const listeners = []; // { event, id }
@@ -298,7 +326,10 @@
       const old = pr.get(chapter);
       pr.set(chapter, { chapter_id: chapter, page, pages, read: !!old?.read || (pages > 0 && page + 1 >= pages), updated_at: now() });
       manga.get(key(source, m)).last_read_at = now();
-      if (!old?.read && pr.get(chapter).read) queueRead(source, m, [chapter]);
+      if (!old?.read && pr.get(chapter).read) {
+        queueRead(source, m, [chapter]);
+        shareRead(source, m, [chapter], true);
+      }
       return null;
     },
     set_read: ({ source, manga: m, chapters, read }) => {
@@ -309,8 +340,50 @@
         pr.set(id, { chapter_id: id, page: read ? (old?.page ?? 0) : 0, pages: old?.pages ?? 0, read, updated_at: old?.updated_at ?? 0 });
       }
       if (read) queueRead(source, m, chapters);
+      shareRead(source, m, chapters, read);
       return null;
     },
+    attach_source: ({ source, manga: m, otherSource, otherManga, title, cover }) => {
+      remember(otherSource, otherManga, title, cover);
+      const main = mainOf(source, m);
+      const other = key(otherSource, otherManga);
+      groups.set(other, main);
+      const o = manga.get(other);
+      if (o.in_library) manga.get(main).in_library = true;
+      o.in_library = false;
+      if (!stored.get(other)?.length) sync(otherSource, otherManga, sourceChapters());
+      // What was read on either side counts on both.
+      for (const t of members(source, m)) {
+        const read = [...prog(t.source_id, t.manga_id).values()].filter((p) => p.read).map((p) => p.chapter_id);
+        shareRead(t.source_id, t.manga_id, read, true);
+      }
+      return handlers.manga_state({ source, manga: m });
+    },
+    detach_source: ({ source, manga: m }) => {
+      const k = key(source, m);
+      const list = members(source, m).map((x) => key(x.source_id, x.manga_id));
+      if (list[0] === k && list.length > 1) {
+        const next = list[1];
+        groups.delete(next);
+        for (const other of list.slice(2)) groups.set(other, next);
+        manga.get(next).in_library = manga.get(k).in_library;
+        manga.get(k).in_library = false;
+      } else groups.delete(k);
+      return handlers.manga_state({ source, manga: m });
+    },
+    set_main_source: ({ source, manga: m }) => {
+      const k = key(source, m);
+      const old = mainOf(source, m);
+      if (old !== k) {
+        for (const [a, b] of groups) if (b === old) groups.set(a, k);
+        groups.delete(k);
+        groups.set(old, k);
+        manga.get(k).in_library = manga.get(old).in_library;
+        manga.get(old).in_library = false;
+      }
+      return handlers.manga_state({ source, manga: m });
+    },
+    default_manga_settings: () => defaultSettings,
     updates: ({ limit }) => {
       const out = [];
       for (const [k, list] of stored) {
@@ -406,6 +479,7 @@
     searchEmpty: new Set(opts.searchEmpty ?? []),
     defaults: () => defaultSettings,
     sync: () => handlers.sync_trackers(),
+    groups,
   };
   window.__fake = fake;
   for (const step of opts.setup ?? []) fake[step[0]](...step.slice(1));

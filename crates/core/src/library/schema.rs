@@ -89,6 +89,18 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (source_id, manga_id)
     );
     ",
+    // 4: one series from several sources: titles attached to a main title.
+    "
+    CREATE TABLE manga_groups (
+        source_id   TEXT NOT NULL,   -- an attached title
+        manga_id    TEXT NOT NULL,
+        main_source TEXT NOT NULL,   -- the library entry it belongs to
+        main_manga  TEXT NOT NULL,
+        added_at    INTEGER NOT NULL,
+        PRIMARY KEY (source_id, manga_id)
+    );
+    CREATE INDEX manga_groups_main ON manga_groups (main_source, main_manga);
+    ",
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {

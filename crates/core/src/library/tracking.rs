@@ -4,7 +4,7 @@
 use rusqlite::params;
 use serde::Serialize;
 
-use super::{Library, now_ms};
+use super::{Library, groups::main_of, now_ms};
 use crate::{
     Result,
     source::{Chapter, ReadAction, ReadActionOutcome},
@@ -30,6 +30,16 @@ pub struct TrackerLink {
     pub last_error: Option<String>,
 }
 
+/// Drops queued actions for `tracker` titles no longer linked to anything.
+fn drop_unlinked(db: &rusqlite::Connection, tracker: &str) -> Result<()> {
+    db.execute(
+        "DELETE FROM tracker_queue WHERE tracker_id = ?1 AND tracker_manga_id NOT IN
+           (SELECT tracker_manga_id FROM tracker_links WHERE tracker_id = ?1)",
+        params![tracker],
+    )?;
+    Ok(())
+}
+
 fn backoff(attempts: i64) -> i64 {
     let shift = attempts.clamp(0, 20) as u32;
     FIRST_BACKOFF_MS
@@ -48,12 +58,9 @@ impl Library {
     ) -> Result<()> {
         let mut db = self.db();
         let tx = db.transaction()?;
-        // Relinking to another title drops what was queued for the old one.
-        tx.execute(
-            "DELETE FROM tracker_queue WHERE source_id = ?1 AND manga_id = ?2 AND tracker_id = ?3
-               AND tracker_manga_id <> ?4",
-            params![source, manga, tracker, tracker_manga],
-        )?;
+        // Links belong to the series (its main title), whichever source.
+        let main = main_of(&tx, source, manga)?;
+        let (source, manga) = (main.source_id.as_str(), main.manga_id.as_str());
         tx.execute(
             "INSERT INTO tracker_links (source_id, manga_id, tracker_id, tracker_manga_id, title, linked_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -61,6 +68,8 @@ impl Library {
                title = excluded.title, linked_at = excluded.linked_at",
             params![source, manga, tracker, tracker_manga, title, now_ms()],
         )?;
+        // Relinking to another title drops what was queued for the old one.
+        drop_unlinked(&tx, tracker)?;
         tx.commit()?;
         Ok(())
     }
@@ -68,26 +77,26 @@ impl Library {
     pub fn unlink_tracker(&self, source: &str, manga: &str, tracker: &str) -> Result<()> {
         let mut db = self.db();
         let tx = db.transaction()?;
+        let main = main_of(&tx, source, manga)?;
         tx.execute(
             "DELETE FROM tracker_links WHERE source_id = ?1 AND manga_id = ?2 AND tracker_id = ?3",
-            params![source, manga, tracker],
+            params![main.source_id, main.manga_id, tracker],
         )?;
-        tx.execute(
-            "DELETE FROM tracker_queue WHERE source_id = ?1 AND manga_id = ?2 AND tracker_id = ?3",
-            params![source, manga, tracker],
-        )?;
+        drop_unlinked(&tx, tracker)?;
         tx.commit()?;
         Ok(())
     }
 
     pub fn tracker_links(&self, source: &str, manga: &str) -> Result<Vec<TrackerLink>> {
         let db = self.db();
+        let main = main_of(&db, source, manga)?;
+        let (source, manga) = (main.source_id.as_str(), main.manga_id.as_str());
         let mut stmt = db.prepare_cached(
             "SELECT l.tracker_id, l.tracker_manga_id, l.title, l.linked_at,
-               (SELECT count(*) FROM tracker_queue q WHERE q.source_id = l.source_id
-                  AND q.manga_id = l.manga_id AND q.tracker_id = l.tracker_id),
-               (SELECT q.last_error FROM tracker_queue q WHERE q.source_id = l.source_id
-                  AND q.manga_id = l.manga_id AND q.tracker_id = l.tracker_id
+               (SELECT count(*) FROM tracker_queue q WHERE q.tracker_id = l.tracker_id
+                  AND q.tracker_manga_id = l.tracker_manga_id),
+               (SELECT q.last_error FROM tracker_queue q WHERE q.tracker_id = l.tracker_id
+                  AND q.tracker_manga_id = l.tracker_manga_id
                   AND q.last_error IS NOT NULL ORDER BY q.attempts DESC LIMIT 1)
              FROM tracker_links l WHERE l.source_id = ?1 AND l.manga_id = ?2
              ORDER BY l.tracker_id",
@@ -116,13 +125,17 @@ impl Library {
         }
         let mut db = self.db();
         let tx = db.transaction()?;
+        // The series' links; the chapter is from the source read.
+        let main = main_of(&tx, source, manga)?;
         let links: Vec<(String, String)> = {
             let mut stmt = tx.prepare_cached(
                 "SELECT tracker_id, tracker_manga_id FROM tracker_links
                  WHERE source_id = ?1 AND manga_id = ?2",
             )?;
-            stmt.query_map(params![source, manga], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<rusqlite::Result<_>>()?
+            stmt.query_map(params![main.source_id, main.manga_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?
         };
         if links.is_empty() {
             return Ok(0);
