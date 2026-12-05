@@ -389,6 +389,77 @@ await scenario('one series from several sources', async () => {
   await page.close();
 });
 
+await scenario('tabs and the ← button', async () => {
+  // The reported steps: a saved title, Sources, a tracker's settings, ←, Library.
+  const page = await open('', { tracker: true, setup: [['save', 'm1']] });
+  const active = async () => (await text(page, 'nav .tab.active'))[0];
+  await until(async () => (await page.$$('.grid a.cover')).length);
+  await until(async () => (await page.$$('.grid a.cover')).length);
+  await page.click('.grid a.cover');
+  await until(async () => (await hash(page)) === '#/manga/Mock/m1');
+  await until(async () => (await text(page, '.tracking p.muted')).length);
+  check(
+    'tracker login hint links to Sources',
+    (await page.$eval('.tracking p.muted a', (a) => a.getAttribute('href'))) === '#/sources',
+  );
+  await page.click('nav .tab:nth-of-type(5)'); // Sources
+  await until(async () => (await text(page, '.list a.btn')).length);
+  await page.click('.list a.btn'); // Tracky's Settings
+  await until(async () => (await hash(page)) === '#/sources/Tracky/settings');
+  await until(async () => (await text(page, '.page-header .btn')).some((t) => t.includes('Back')));
+  await clickText(page, '.page-header .btn', 'Back');
+  await until(async () => (await hash(page)) === '#/sources');
+  check('← on a source\'s settings goes to Sources', (await hash(page)) === '#/sources');
+  await page.click('nav .tab:nth-of-type(2)'); // Library
+  await until(async () => (await hash(page)) === '#/manga/Mock/m1');
+  await until(async () => (await active()) === 'Library');
+  check('Library tab reopens the title under Library', (await active()) === 'Library', await active());
+  await page.click('nav .tab:nth-of-type(2)');
+  await until(async () => (await hash(page)) === '#/');
+  check('clicking Library again shows the library', (await hash(page)) === '#/');
+
+  // ← on a title goes up to where it was opened from, even when reopened
+  // from its tab.
+  await page.click('nav .tab:nth-of-type(5)');
+  await until(async () => (await hash(page)) === '#/sources');
+  await page.click('nav .tab:nth-of-type(2)');
+  await until(async () => (await hash(page)) === '#/');
+  await until(async () => (await page.$$('.grid a.cover')).length);
+  await page.click('.grid a.cover');
+  await until(async () => (await hash(page)) === '#/manga/Mock/m1');
+  await page.click('nav .tab:nth-of-type(3)'); // Updates
+  await until(async () => (await hash(page)) === '#/updates');
+  await page.click('nav .tab:nth-of-type(2)'); // back to the title
+  await until(async () => (await hash(page)) === '#/manga/Mock/m1');
+  await until(async () => (await page.$$('.page-header .btn')).length);
+  await page.click('.page-header .btn');
+  await until(async () => (await hash(page)) === '#/');
+  check('← on a title reopened by its tab goes to the library', (await hash(page)) === '#/', await hash(page));
+  await page.close();
+
+  // From a search, through the reader and back.
+  const s = await open('search/Mock?q=hero');
+  await until(async () => (await s.$$('.grid .cover')).length);
+  await s.click('.grid .cover');
+  await until(async () => (await hash(s)).startsWith('#/manga/Mock/'));
+  const title = await hash(s);
+  await until(async () => (await text(s, '.chapters li')).length);
+  await s.click('.chapters li a');
+  await until(async () => (await hash(s)).startsWith('#/read/'));
+  await sleep(300);
+  await s.keyboard.press('[');
+  await sleep(200);
+  await s.keyboard.press('Escape');
+  await until(async () => (await hash(s)) === title);
+  await s.click('.page-header .btn');
+  await until(async () => (await hash(s)) === '#/search/Mock?q=hero');
+  check('← on a title goes to the search it came from, after reading', (await hash(s)) === '#/search/Mock?q=hero', await hash(s));
+  await s.click('.page-header a.btn');
+  await until(async () => (await hash(s)) === '#/browse/Mock');
+  check('← on a search goes to its source', (await hash(s)) === '#/browse/Mock');
+  await s.close();
+});
+
 // ---- reading (Milestone 1) ------------------------------------------------------------------
 
 await scenario('strip reader', async () => {

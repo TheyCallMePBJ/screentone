@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { route, href, onLeave, setEntryTab } from './lib/router.svelte';
+  import { route, href, nextEntry, onLeave, setEntryTab } from './lib/router.svelte';
   import SearchAll from './routes/SearchAll.svelte';
   import Browse from './routes/Browse.svelte';
   import Library from './routes/Library.svelte';
@@ -26,6 +26,8 @@
   };
   /** Each tab's last page, so switching tabs and back returns to it. */
   let last = $state({ ...roots });
+  /** For a title's page in `last`: the page the title was opened from. */
+  const lastParent: Partial<Record<Tab, string | null>> = {};
   // A title belongs to the tab it was opened from; back/forward bring back
   // the tab its history entry was shown under.
   let tab = $state<Tab>('library');
@@ -42,11 +44,20 @@
     untrack(() => {
       tab = t ?? (saved && saved in roots ? saved : tab);
       setEntryTab(tab);
-      if (p[0] !== 'read') last[tab] = location.hash || '#/';
+      if (p[0] !== 'read') {
+        last[tab] = location.hash || '#/';
+        lastParent[tab] = route.entry.parent ?? null;
+      }
     });
   });
   /** The tab's last page; its first page when the tab is already open. */
   const tabHref = (t: Tab) => (t === tab ? roots[t] : last[t]);
+  /** A tab click opens a page under that tab (a title it reopens isn't
+   *  under the tab that was open, and still goes up to where it came from). */
+  function tabClick(t: Tab) {
+    const to = tabHref(t);
+    if (to !== (location.hash || '#/')) nextEntry({ tab: t, parent: to === last[t] ? (lastParent[t] ?? null) : null });
+  }
 
   // Pages open at the top, or where they were left when coming back.
   let main = $state<HTMLElement>();
@@ -90,23 +101,23 @@
           {/each}
         </svg>
       </a>
-      <a class="tab" class:active={tab === 'library'} href={tabHref('library')}>
+      <a class="tab" class:active={tab === 'library'} href={tabHref('library')} onclick={() => tabClick('library')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 5.2l3.8-1 3.7 14.6-3.8 1z" /></svg>
         <span>Library</span>
       </a>
-      <a class="tab" class:active={tab === 'updates'} href={tabHref('updates')}>
+      <a class="tab" class:active={tab === 'updates'} href={tabHref('updates')} onclick={() => tabClick('updates')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6a6 6 0 0 0-6 6v4l-2 2h16l-2-2v-4a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0" /></svg>
         <span>Updates</span>
       </a>
-      <a class="tab" class:active={tab === 'browse'} href={tabHref('browse')}>
+      <a class="tab" class:active={tab === 'browse'} href={tabHref('browse')} onclick={() => tabClick('browse')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v6h-7zM13 13h7v6h-7z" /></svg>
         <span>Browse</span>
       </a>
-      <a class="tab" class:active={tab === 'sources'} href={tabHref('sources')}>
+      <a class="tab" class:active={tab === 'sources'} href={tabHref('sources')} onclick={() => tabClick('sources')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v3h14v-3" /></svg>
         <span>Sources</span>
       </a>
-      <a class="tab settings-tab" class:active={tab === 'settings'} href={tabHref('settings')}>
+      <a class="tab settings-tab" class:active={tab === 'settings'} href={tabHref('settings')} onclick={() => tabClick('settings')}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="3" />
           <path

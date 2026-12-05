@@ -4,7 +4,7 @@
   import { untrack } from 'svelte';
   import { api, INTENT_TRACKING, type InstalledSource, type MangaTile } from '../lib/api';
   import { recall, remember } from '../lib/pagecache';
-  import { go, href } from '../lib/router.svelte';
+  import { backTo, go, href } from '../lib/router.svelte';
   import Cover from '../components/Cover.svelte';
   import ErrorNotice from '../components/ErrorNotice.svelte';
   import Spinner from '../components/Spinner.svelte';
@@ -84,7 +84,10 @@
 
 <div class="page">
   <div class="page-header">
-    <a class="btn ghost" href={href(['browse'])} aria-label="Back">←</a>
+    <a class="btn ghost" href={href(['browse'])} aria-label="Back" onclick={(e) => {
+        e.preventDefault();
+        backTo(['browse']);
+      }}>←</a>
     <form class="bar" onsubmit={submit}>
       <!-- svelte-ignore a11y_autofocus -->
       <input class="input" type="search" placeholder="Search all sources" bind:value={text} aria-label="Search all sources" autofocus />

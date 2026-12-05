@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Cursor } from '../lib/api';
-  import { href } from '../lib/router.svelte';
+  import { backTo, href } from '../lib/router.svelte';
   import InfiniteGrid from '../components/InfiniteGrid.svelte';
 
   let { source, section, title }: { source: string; section: string; title: string } = $props();
@@ -14,7 +14,10 @@
 
 <div class="page">
   <div class="page-header">
-    <a class="btn ghost" href={href(['browse', source])}>←</a>
+    <a class="btn ghost" href={href(['browse', source])} onclick={(e) => {
+        e.preventDefault();
+        backTo(['browse', source]);
+      }}>←</a>
     <h1>{title || section}</h1>
   </div>
   <InfiniteGrid {source} {load} cacheKey={JSON.stringify(['section', source, section])} />

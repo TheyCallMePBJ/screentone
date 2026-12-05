@@ -3,9 +3,10 @@
 //
 // Each history entry also carries a little state of ours (in
 // `history.state`): its position in this session's history, the page before
-// it, and the tab it belongs to. Back/forward (including a mouse's back
-// button) restore it, so the right tab lights up and "back" links know
-// whether going back really leads where they point.
+// it, the tab it belongs to, and (for a title's pages) the page the title
+// was opened from. Back/forward (including a mouse's back button) restore
+// it, so the right tab lights up, and the pages' ← buttons can go up a level
+// (see `up`) rather than back through history.
 
 interface EntryState {
   /** 0 for the first page of the session. */
@@ -14,7 +15,13 @@ interface EntryState {
   prev: string | null;
   /** The sidebar tab this page belongs to. */
   tab?: string;
+  /** A title's pages (manga page, reader): the page outside the title it
+   *  was opened from (a library, search, updates… page). */
+  parent?: string | null;
 }
+
+/** A title's pages: its manga page and the reader. */
+const isTitlePage = (hash: string | null) => !!hash && /^#\/(manga|read)\//.test(hash);
 
 export const route = $state({
   path: [] as string[],
@@ -25,6 +32,9 @@ export const route = $state({
 
 let lastHash: string | null = null;
 let lastIdx = -1;
+let lastParent: string | null = null;
+/** Set for the next new entry (see `nextEntry`). */
+let pending: Partial<EntryState> | null = null;
 
 function ours(state: unknown): EntryState | null {
   const s = (state as { screentone?: EntryState } | null)?.screentone;
@@ -62,13 +72,25 @@ function parse() {
   // A new entry (a link, or the first page) gets its state here; one met
   // again by back/forward already has it.
   let entry = ours(history.state);
+  const here = location.hash || '#/';
   if (!entry) {
     entry = { idx: lastIdx + 1, prev: lastHash };
+    // Within a title (manga page ↔ reader), keep the page it was opened from.
+    if (isTitlePage(here)) entry.parent = isTitlePage(lastHash) ? lastParent : lastHash;
+    if (pending) entry = { ...entry, ...pending };
     saveEntry(entry);
   }
+  pending = null;
   lastIdx = entry.idx;
-  lastHash = location.hash || '#/';
+  lastHash = here;
+  lastParent = entry.parent ?? null;
   route.entry = entry;
+}
+
+/** Fields for the entry the next navigation creates (a sidebar tab click
+ *  says which tab, and which page the title it reopens came from). */
+export function nextEntry(fields: Partial<EntryState>) {
+  pending = fields;
 }
 
 window.addEventListener('hashchange', parse);
@@ -101,21 +123,37 @@ export function go(segments: string[], query?: Record<string, string | undefined
     location.hash = h;
     return;
   }
-  // Same place in history, same page before it; the tab is worked out again.
-  history.replaceState({ screentone: { idx: route.entry.idx, prev: $state.snapshot(route.entry.prev) } }, '', h);
+  replaceWith(h);
+}
+
+/** Swaps `hash` in for the current page: same place in history, same page
+ *  before it; within a title, the same page it was opened from. */
+function replaceWith(hash: string) {
+  const e = $state.snapshot(route.entry);
+  const entry: EntryState = { idx: e.idx, prev: e.prev };
+  if (isTitlePage(hash)) {
+    entry.parent = e.parent ?? null;
+    if (e.tab) entry.tab = e.tab;
+  }
+  history.replaceState({ screentone: entry }, '', hash);
   parse();
 }
 
-/** Goes back to `segments` (a page this one was opened from): through
- *  history when that's where back leads, so back/forward stay in step;
- *  otherwise by replacing this page with it. */
-export function backTo(segments: string[], query?: Record<string, string | undefined>) {
-  if (route.entry.prev === href(segments, query)) history.back();
-  else go(segments, query, true);
+/** Goes to `hash`, a page above this one: through history when that's where
+ *  back leads (so the mouse's back button doesn't return here), otherwise by
+ *  replacing this page with it. */
+function upToHash(hash: string) {
+  if (route.entry.prev === hash) history.back();
+  else replaceWith(hash);
 }
 
-/** Back to the previous page, or to `fallback` on the session's first page. */
-export function back(fallback: string[]) {
-  if (route.entry.idx > 0) history.back();
-  else go(fallback, undefined, true);
+/** Goes up to `segments` (the page above this one). */
+export function backTo(segments: string[], query?: Record<string, string | undefined>) {
+  upToHash(href(segments, query));
+}
+
+/** A title's ← button: up to the page the title was opened from, or to
+ *  `fallback` if it wasn't opened from one (the first page of a session). */
+export function upFromTitle(fallback: string[]) {
+  upToHash(route.entry.parent ?? href(fallback));
 }

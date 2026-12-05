@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { api, errorMessage, imageUrl, type Chapter, type ChapterProgress, type Manga, type MangaState } from '../lib/api';
   import { chapterLabel, chaptersFor, resumeLabel } from '../lib/chapters';
-  import { back as goBack, href } from '../lib/router.svelte';
+  import { href, upFromTitle } from '../lib/router.svelte';
   import ErrorNotice from '../components/ErrorNotice.svelte';
   import Spinner from '../components/Spinner.svelte';
   import Tracking from '../components/Tracking.svelte';
@@ -103,7 +103,8 @@
     setRead(chapters.slice(0, i + 1).map((x) => x.id), true);
   }
 
-  const back = () => goBack(['browse', source]);
+  /** Up to where the title was opened from (library, search, …). */
+  const back = () => upFromTitle(['browse', source]);
 
   // Where "continue" leads. Unsaved titles start at the first chapter.
   let resume = $derived.by(() => {

@@ -158,9 +158,7 @@
       {/each}
     </ul>
     <p class="muted small">
-      Log in to a tracker in its <a href={href(['sources', trackers[0].id, 'settings'])}>settings</a>{trackers.length > 1
-        ? ' (Sources → Settings)'
-        : ''}.
+      Log in to a tracker from its Settings button on the <a href={href(['sources'])}>Sources</a> page.
     </p>
   </section>
 {/if}

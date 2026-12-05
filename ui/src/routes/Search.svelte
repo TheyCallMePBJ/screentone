@@ -2,7 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { recall, remember } from '../lib/pagecache';
   import { api, type Cursor, type SearchOptions, type SearchQuery, type Tag } from '../lib/api';
-  import { go, href } from '../lib/router.svelte';
+  import { backTo, go, href } from '../lib/router.svelte';
   import InfiniteGrid from '../components/InfiniteGrid.svelte';
   import ErrorNotice from '../components/ErrorNotice.svelte';
 
@@ -114,7 +114,10 @@
 
 <div class="page">
   <div class="page-header">
-    <a class="btn ghost" href={href(['browse', source])}>←</a>
+    <a class="btn ghost" href={href(['browse', source])} onclick={(e) => {
+        e.preventDefault();
+        backTo(['browse', source]);
+      }}>←</a>
     <form class="bar" onsubmit={submit}>
       <input class="input" type="search" placeholder="Search" bind:value={text} aria-label="Search" />
       <button class="btn primary">Search</button>
