@@ -188,3 +188,22 @@ button {
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   }
 }
+
+/* ---- touch (see lib/touch.ts: set while the touchscreen is in use) ---- */
+html[data-input='touch'] {
+  -webkit-tap-highlight-color: transparent;
+}
+/* Finger-sized buttons. */
+html[data-input='touch'] .btn {
+  min-height: 40px;
+}
+html[data-input='touch'] .btn.small {
+  min-height: 36px;
+  padding: 6px 12px;
+}
+/* A long press shouldn't select labels or drag covers. */
+html[data-input='touch'] :is(a, button, nav, label, img, .btn) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}

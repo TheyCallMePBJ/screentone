@@ -367,7 +367,8 @@
     visibility: hidden;
   }
   li:hover .row-actions .btn,
-  .row-actions .btn:focus-visible {
+  .row-actions .btn:focus-visible,
+  :global(html[data-input='touch']) .row-actions .btn {
     visibility: visible;
   }
   .mark {
@@ -375,7 +376,8 @@
     opacity: 0.35;
   }
   li.read .mark,
-  li:hover .mark {
+  li:hover .mark,
+  :global(html[data-input='touch']) .mark {
     opacity: 1;
   }
   li.read .mark {

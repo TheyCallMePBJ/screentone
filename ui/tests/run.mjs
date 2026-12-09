@@ -460,6 +460,155 @@ await scenario('tabs and the ← button', async () => {
   await s.close();
 });
 
+await scenario('touch', async () => {
+  const prefs = { mode: 'paged', direction: 'ltr', spread: 'single', fit: 'height', stripWidth: 900, stripGap: 0 };
+  const page = await open('read/Mock/m1/c1', { prefs });
+  await page.setViewport({ width: 1280, height: 860, hasTouch: true });
+  const cdp = await page.createCDPSession();
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  /** One finger from `a` to `b`. */
+  const drag = async (a, b, steps = 6) => {
+    await touch('touchStart', [a]);
+    for (let i = 1; i <= steps; i++) await touch('touchMove', [[a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps]]);
+    await touch('touchEnd', []);
+    await sleep(150);
+  };
+  /** Two fingers around `c`, spreading from `d0` apart to `d1`. */
+  const pinch = async (c, d0, d1, steps = 6) => {
+    const at = (d) => [[c[0] - d / 2, c[1]], [c[0] + d / 2, c[1]]];
+    await touch('touchStart', at(d0));
+    for (let i = 1; i <= steps; i++) await touch('touchMove', at(d0 + ((d1 - d0) * i) / steps));
+    await touch('touchEnd', []);
+    await sleep(150);
+  };
+  const tap = async (p) => {
+    await touch('touchStart', [p]);
+    await touch('touchEnd', []);
+  };
+  const shown = () => page.$$eval('.spread img.page-img', (e) => e.map((i) => i.alt).join(','));
+  const scale = () =>
+    page.$eval('.spread', (e) => {
+      const m = getComputedStyle(e).transform;
+      return m === 'none' ? 1 : new DOMMatrix(m).a;
+    });
+
+  await until(async () => (await shown()) === 'Page 1');
+  await drag([900, 400], [300, 410]);
+  await until(async () => (await shown()) === 'Page 2');
+  check('touch marks the input as touch', (await page.evaluate(() => document.documentElement.dataset.input)) === 'touch');
+  check('swiping left turns to the next page (left to right)', (await shown()) === 'Page 2', await shown());
+  await drag([300, 400], [900, 400]);
+  await until(async () => (await shown()) === 'Page 1');
+  check('swiping right goes back', (await shown()) === 'Page 1', await shown());
+  await drag([640, 200], [650, 600]);
+  check('an up-down drag doesn\'t turn the page', (await shown()) === 'Page 1', await shown());
+  await tap([1150, 430]);
+  await until(async () => (await shown()) === 'Page 2');
+  check('tapping the right side turns the page', (await shown()) === 'Page 2');
+  await tap([120, 430]);
+  await until(async () => (await shown()) === 'Page 1');
+  check('tapping the left side goes back', (await shown()) === 'Page 1');
+  const bar = async () => !!(await page.$('header.bar'));
+  const had = await bar();
+  await tap([640, 430]);
+  await until(async () => (await bar()) !== had);
+  check('tapping the middle shows or hides the toolbar', (await bar()) !== had);
+  await tap([640, 430]);
+  await until(async () => (await bar()) === had);
+  await sleep(300);
+
+  await tap([640, 430]);
+  await sleep(60);
+  await tap([642, 432]);
+  await until(async () => (await scale()) > 1.5);
+  check('double tap zooms in', (await scale()) > 1.5, String(await scale()));
+  const uiBefore = await page.$('header.bar');
+  await sleep(400);
+  check('a double tap doesn\'t also toggle the toolbar', !!(await page.$('header.bar')) === !!uiBefore);
+  await tap([640, 430]);
+  await sleep(60);
+  await tap([640, 430]);
+  await until(async () => (await scale()) === 1);
+  check('double tap again zooms out', (await scale()) === 1);
+
+  await pinch([640, 430], 100, 300);
+  const z = await scale();
+  check('pinch zooms the page', z > 2.5 && z <= 4, String(z));
+  check('pinch keeps the page', (await shown()) === 'Page 1');
+  const before = await page.$eval('.spread', (e) => new DOMMatrix(getComputedStyle(e).transform).e);
+  await drag([600, 400], [900, 400]);
+  const after = await page.$eval('.spread', (e) => new DOMMatrix(getComputedStyle(e).transform).e);
+  check('one finger pans the zoomed page', after > before, `${before} → ${after}`);
+  check('panning doesn\'t turn the page', (await shown()) === 'Page 1');
+  await pinch([640, 430], 300, 60);
+  await until(async () => (await scale()) === 1);
+  check('pinching back out returns to fit', (await scale()) === 1);
+  await page.keyboard.press('ArrowRight');
+  await sleep(200);
+  check('the app itself never zooms', (await page.evaluate(() => visualViewport.scale)) === 1);
+
+  // Right to left: a swipe the other way goes forward.
+  await page.close();
+
+  const rtl = await open('read/Mock/m1/c1', { prefs: { ...prefs, direction: 'rtl' } });
+  await rtl.setViewport({ width: 1280, height: 860, hasTouch: true });
+  const c2 = await rtl.createCDPSession();
+  const t2 = (type, pts) => c2.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  await until(async () => (await rtl.$$('.spread img.page-img')).length);
+  await t2('touchStart', [[300, 400]]);
+  for (let i = 1; i <= 6; i++) await t2('touchMove', [[300 + i * 100, 400]]);
+  await t2('touchEnd', []);
+  await until(async () => (await rtl.$$eval('.spread img.page-img', (e) => e.map((i) => i.alt).join(','))) === 'Page 2');
+  check('right to left: swiping right goes forward', true);
+  await rtl.close();
+
+  // Long strip: a pinch widens the strip around the fingers.
+  const s = await open('read/Mock/m1/c1', { prefs: { ...prefs, mode: 'strip' } });
+  await s.setViewport({ width: 1280, height: 860, hasTouch: true });
+  const c3 = await s.createCDPSession();
+  const t3 = (type, pts) => c3.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  await until(async () => (await s.$$('.strip .slot img')).length);
+  await sleep(300);
+  const width = () => s.$eval('.strip', (e) => e.getBoundingClientRect().width);
+  const w0 = await width();
+  await t3('touchStart', [[540, 430], [740, 430]]);
+  for (let i = 1; i <= 6; i++) await t3('touchMove', [[540 - i * 30, 430], [740 + i * 30, 430]]);
+  await t3('touchEnd', []);
+  await sleep(150);
+  const w1 = await width();
+  check('pinch widens the strip', w1 > w0 * 1.5, `${w0} → ${w1}`);
+  check('the strip can be panned sideways', await s.$eval('.scroller', (e) => e.scrollWidth > e.clientWidth && e.scrollLeft > 0));
+  await t3('touchStart', [[640, 430]]);
+  await t3('touchEnd', []);
+  await sleep(60);
+  await t3('touchStart', [[640, 430]]);
+  await t3('touchEnd', []);
+  await until(async () => Math.abs((await width()) - w0) < 2);
+  check('double tap returns the strip to its width', Math.abs((await width()) - w0) < 2, String(await width()));
+  await s.close();
+
+  // Buttons that need hover show while using touch.
+  const m = await open('manga/Mock/m1');
+  await m.setViewport({ width: 1280, height: 860, hasTouch: true });
+  await until(async () => (await m.$$('.chapters li')).length);
+  const vis = () => m.$eval('.chapters li .row-actions .btn', (b) => getComputedStyle(b).visibility);
+  await m.mouse.move(5, 5);
+  await sleep(50);
+  check('with a mouse, row buttons wait for hover', (await vis()) === 'hidden');
+  const c4 = await m.createCDPSession();
+  await c4.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 640, y: 30, id: 0 }] });
+  await c4.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await until(async () => (await vis()) === 'visible');
+  check('with touch, row buttons are always shown', (await vis()) === 'visible');
+  await sleep(900);
+  await m.mouse.move(20, 20);
+  await m.mouse.move(30, 30);
+  await until(async () => (await vis()) === 'hidden');
+  check('moving the mouse goes back to mouse styles', (await vis()) === 'hidden');
+  await shot(m, 'touch-chapters');
+  await m.close();
+});
+
 // ---- reading (Milestone 1) ------------------------------------------------------------------
 
 await scenario('strip reader', async () => {
