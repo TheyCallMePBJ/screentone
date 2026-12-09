@@ -115,6 +115,7 @@
       else exit();
     } else if (e.key === 'm' && !e.ctrlKey && !e.metaKey) {
       showUi = !showUi;
+      if (!showUi) showSettings = false;
     } else if (e.key === '[' ) {
       open(prevChapter);
     } else if (e.key === ']') {
@@ -164,6 +165,21 @@
       {/key}
     {/if}
   </div>
+
+  {#if showSettings}
+    <!-- Over the page while the menu is open: a tap or click here only closes
+         the menu (no page turn). preventDefault on touchend stops the click a
+         tap would make landing on the page once this is gone. -->
+    <div
+      class="dismiss"
+      aria-hidden="true"
+      onclick={() => (showSettings = false)}
+      ontouchend={(e) => {
+        e.preventDefault();
+        showSettings = false;
+      }}
+    ></div>
+  {/if}
 
   {#if showUi}
     <header class="bar">
@@ -274,6 +290,10 @@
     display: grid;
     place-items: center;
     padding: 24px;
+  }
+  .dismiss {
+    position: absolute;
+    inset: 0;
   }
   .bar {
     position: absolute;

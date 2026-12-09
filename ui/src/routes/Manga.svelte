@@ -165,8 +165,8 @@
         </p>
         <div class="actions">
           {#if resume}
-            <a class="btn primary" href={href(['read', source, manga, resume.chapter.id])}>
-              {resume.started ? `Continue · ${resumeLabel(resume.chapter, resume.page, resume.pages)}` : 'Start reading'}
+            <a class="btn primary continue" href={href(['read', source, manga, resume.chapter.id])}>
+              <span>{resume.started ? `Continue · ${resumeLabel(resume.chapter, resume.page, resume.pages)}` : 'Start reading'}</span>
             </a>
           {:else if chapters?.length}
             <a class="btn primary" href={href(['read', source, manga, chapters[0].id])}>Read again</a>
@@ -288,8 +288,18 @@
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin: 14px 0;
+  }
+  /* A long chapter title shortens rather than pushing the row out. */
+  .continue {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .continue span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .desc {
     white-space: pre-line;

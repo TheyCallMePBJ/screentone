@@ -193,11 +193,12 @@ button {
 html[data-input='touch'] {
   -webkit-tap-highlight-color: transparent;
 }
-/* Finger-sized buttons. */
-html[data-input='touch'] .btn {
+/* Finger-sized buttons on a device with a touchscreen. Set once (not as the
+   input changes), so the layout doesn't shift between touch and mouse. */
+html[data-touchscreen] .btn {
   min-height: 40px;
 }
-html[data-input='touch'] .btn.small {
+html[data-touchscreen] .btn.small {
   min-height: 36px;
   padding: 6px 12px;
 }

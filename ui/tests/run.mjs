@@ -547,6 +547,32 @@ await scenario('touch', async () => {
   await sleep(200);
   check('the app itself never zooms', (await page.evaluate(() => visualViewport.scale)) === 1);
 
+  // The settings menu closes on a tap or click outside it, without turning the page.
+  const menu = async () => !!(await page.$('.settings'));
+  if (!(await page.$('header.bar'))) await page.keyboard.press('m');
+  await until(async () => !!(await page.$('header.bar')));
+  const pageNow = await shown();
+  await clickText(page, 'header.bar .btn', 'Settings');
+  await until(menu);
+  await tap([300, 500]);
+  await until(async () => !(await menu()));
+  await sleep(400);
+  check('a tap outside closes the reader menu', !(await menu()));
+  check('…without turning the page', (await shown()) === pageNow, await shown());
+  check('…or hiding the bar', !!(await page.$('header.bar')));
+  await clickText(page, 'header.bar .btn', 'Settings');
+  await until(menu);
+  await sleep(700);
+  await page.mouse.click(150, 500);
+  await until(async () => !(await menu()));
+  await sleep(200);
+  check('a click outside closes it too, without turning the page', (await shown()) === pageNow, await shown());
+  await clickText(page, 'header.bar .btn', 'Settings');
+  await until(menu);
+  await page.keyboard.press('m');
+  await until(async () => !(await menu()));
+  check('hiding the bar closes the menu', !(await menu()) && !(await page.$('header.bar')));
+
   // Right to left: a swipe the other way goes forward.
   await page.close();
 
@@ -605,6 +631,20 @@ await scenario('touch', async () => {
   await m.mouse.move(30, 30);
   await until(async () => (await vis()) === 'hidden');
   check('moving the mouse goes back to mouse styles', (await vis()) === 'hidden');
+  const btnHeight = () => m.$eval('.chapters li .row-actions .btn', (b) => b.getBoundingClientRect().height);
+  const touchHeight = await btnHeight();
+  check('buttons keep their touch size with the mouse (no layout shift)', touchHeight >= 36, String(touchHeight));
+
+  // The action row wraps and a long Continue label shortens, within its column.
+  await m.setViewport({ width: 1700, height: 860, hasTouch: true });
+  await until(async () => (await m.$$('.actions .btn')).length >= 2);
+  const fits = await m.evaluate(() => {
+    const span = document.querySelector('.actions .continue span');
+    if (span) span.textContent = 'Continue · Ch. 1 - Seven Days Before School Starts, and then a good deal more besides';
+    const about = document.querySelector('.about').getBoundingClientRect();
+    return [...document.querySelectorAll('.actions .btn')].every((b) => b.getBoundingClientRect().right <= about.right + 1);
+  });
+  check('manga page buttons stay inside their column', fits);
   await shot(m, 'touch-chapters');
   await m.close();
 });

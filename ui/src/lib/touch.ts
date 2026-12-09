@@ -8,11 +8,15 @@
 let lastTouch = -Infinity;
 
 function setInput(kind: 'touch' | 'mouse') {
-  if (document.documentElement.dataset.input !== kind) document.documentElement.dataset.input = kind;
+  const html = document.documentElement;
+  if (html.dataset.input !== kind) html.dataset.input = kind;
+  // Sizes follow this one, which stays (see app.css).
+  if (kind === 'touch' && html.dataset.touchscreen === undefined) html.dataset.touchscreen = '';
 }
 
 /** Installs the input tracking and the app-wide touch rules. Called once at startup. */
 export function initTouch() {
+  if (matchMedia('(any-pointer: coarse)').matches) document.documentElement.dataset.touchscreen = '';
   const touched = () => {
     lastTouch = performance.now();
     setInput('touch');
