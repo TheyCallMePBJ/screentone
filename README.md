@@ -351,7 +351,9 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
   `--replay`. `fixtures.local/` is gitignored because recordings can contain
   cookies and tokens.
 - `SCREENTONE_LOG=debug` turns on tracing. Extension `console.*` output
-  goes to the `extension` target.
+  goes to the `extension` target. The app also writes its log to
+  `logs/screentone.log` in its data folder (the previous run's is kept as
+  `screentone.previous.log`); Settings → About opens the folder.
 
 ## Roadmap
 
@@ -418,6 +420,8 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
 - [x] Settings page (reader and chapter-list defaults, storage)
 - [x] One library entry read from several sources, progress shared by
       chapter number
+- [x] Touch: swipe and tap to turn pages, pinch and double-tap zoom in both
+      reader modes, finger-sized controls on touchscreens
 
 ### Milestone 3: hardening
 - [ ] Cloudflare flow tested on both platforms, plus the hidden-webview
@@ -426,8 +430,20 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
 - [ ] Per-call timeouts and context memory limits; error reporting in the UI
 - [ ] Bytecode caching for the ~700 KB bundles
 
+### Milestone 4: first release (0.1.0, marked pre-release)
+- [x] Tested on Linux and Windows
+- [x] About section (version, data and log folders, bug report link) and a
+      log file (`logs/screentone.log` in the data folder, plus the previous
+      run's)
+- [ ] Per-call timeouts and error reporting in the UI (from Milestone 3)
+- [ ] Release builds via `tauri-action` on `v*` tags, into a draft GitHub
+      release: AppImage, deb, rpm, NSIS and MSI
+- [ ] In-app updates (Tauri updater, signed with the project's key)
+- [ ] Windows builds are unsigned for now (SmartScreen will warn); code
+      signing through SignPath later
+
 ### Later
-- [ ] Release builds via `tauri-action` (AppImage, deb, AUR, MSI/NSIS, winget)
+- [ ] AUR and Flathub packages; winget once Windows builds are signed
 - [ ] `compat/v09` once Paperback 0.9 is officially released
 - [ ] macOS
 

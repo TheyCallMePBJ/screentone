@@ -340,6 +340,19 @@ await scenario('settings page', async () => {
   check('defaults saved', d.mode === 'strip' && d.direction === 'ltr' && d.chapterOrder === 'oldest', JSON.stringify(d));
   check('one mode checked', (await page.$$('[data-setting="mode"] input:checked')).length === 1);
   check('storage moved here', (await text(page, '.line span'))[0]?.startsWith('Image cache'));
+  await until(async () => (await text(page, 'section.about .line')).length);
+  check('About shows the version', (await text(page, 'section.about .line'))[0].includes('0.1.0'));
+  await clickText(page, 'section.about .btn', 'Project page');
+  await clickText(page, 'section.about .btn', 'Report a bug');
+  await clickText(page, 'section.about .btn', 'Open folder');
+  await until(async () => (await calls(page, 'open_folder')).length);
+  const links = (await calls(page, 'open_link')).map((c) => c.url);
+  check(
+    'About opens the project page and issues',
+    links.join() === 'https://github.com/TheyCallMePBJ/screentone,https://github.com/TheyCallMePBJ/screentone/issues',
+    links.join(),
+  );
+  check('About opens the log folder', (await calls(page, 'open_folder'))[0]?.which === 'logs');
   await shot(page, 'settings');
 
   // New defaults apply to titles that didn't change their own.

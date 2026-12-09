@@ -256,6 +256,16 @@
     repos: () => ['https://r.test'],
     repo_index: () => ({ buildTime: null, sources: [] }),
     image_cache_size: () => 0,
+    app_info: () => ({
+      version: '0.1.0',
+      repository: 'https://github.com/TheyCallMePBJ/screentone',
+      license: 'MIT OR Apache-2.0',
+      data_dir: '/home/test/.local/share/io.github.theycallmepbj.screentone',
+      cache_dir: '/home/test/.cache/io.github.theycallmepbj.screentone',
+      log_file: '/home/test/.local/share/io.github.theycallmepbj.screentone/logs/screentone.log',
+    }),
+    open_folder: () => null,
+    open_link: () => null,
     installed_sources: () => [
       { id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false },
       ...(opts.otherSources ?? []).map((id) => ({ id, name: `${id} Source`, version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false })),

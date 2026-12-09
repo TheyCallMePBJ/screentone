@@ -1,5 +1,6 @@
 //! screentone desktop app.
 
+mod about;
 mod cloudflare;
 mod commands;
 mod error;
@@ -17,14 +18,6 @@ use tauri::{Manager, RunEvent};
 use crate::state::AppState;
 
 pub fn run() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("SCREENTONE_LOG").unwrap_or_else(|_| {
-                "warn,screentone=info,screentone_app=info,extension=info".into()
-            }),
-        )
-        .init();
-
     let app = tauri::Builder::default()
         .setup(|app| {
             let paths = app.path();
@@ -37,7 +30,15 @@ pub fn run() {
                 }
                 None => (paths.app_data_dir()?, paths.app_cache_dir()?),
             };
-            tracing::info!(data = %data.display(), cache = %cache.display(), "starting");
+            let paths = about::Paths::new(&data, &cache);
+            about::init_logging(&paths);
+            app.manage(paths);
+            tracing::info!(
+                version = %app.package_info().version,
+                data = %data.display(),
+                cache = %cache.display(),
+                "starting"
+            );
             let state = Arc::new(AppState::new(&data, &cache)?);
             app.manage(state.clone());
             tauri::async_runtime::spawn(updates::schedule(app.handle().clone(), state.clone()));
@@ -88,6 +89,9 @@ pub fn run() {
             commands::solve_cloudflare,
             commands::image_cache_size,
             commands::clear_image_cache,
+            about::app_info,
+            about::open_folder,
+            about::open_link,
             library::library,
             library::history,
             library::manga_state,

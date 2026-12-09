@@ -161,6 +161,15 @@ export interface Resume {
   started: boolean;
 }
 
+export interface AppInfo {
+  version: string;
+  repository: string;
+  license: string;
+  data_dir: string;
+  cache_dir: string;
+  log_file: string;
+}
+
 export interface LibraryEntry {
   source_id: string;
   manga_id: string;
@@ -348,6 +357,10 @@ export const api = {
     invoke<'passed' | 'closed'>('solve_cloudflare', { source, userAgent: navigator.userAgent }),
   imageCacheSize: () => invoke<number>('image_cache_size'),
   clearImageCache: () => invoke<void>('clear_image_cache'),
+  appInfo: () => invoke<AppInfo>('app_info'),
+  openFolder: (which: 'data' | 'logs') => invoke<void>('open_folder', { which }),
+  /** Opens a page of the project's site in the browser (nothing else). */
+  openLink: (url: string) => invoke<void>('open_link', { url }),
 
   library: () => invoke<LibraryEntry[]>('library'),
   history: (limit: number) => invoke<LibraryEntry[]>('history', { limit }),

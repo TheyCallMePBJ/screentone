@@ -1,12 +1,25 @@
 <script lang="ts">
   // App settings: what titles start with in the reader and chapter list,
   // and storage.
-  import { api } from '../lib/api';
+  import { api, errorMessage, type AppInfo } from '../lib/api';
   import { defaults, setDefault, type Settings } from '../lib/settings.svelte';
   import Spinner from '../components/Spinner.svelte';
 
   const d = defaults();
   let v = $derived(d.values);
+
+  let info = $state<AppInfo | null>(null);
+  api.appInfo().then((i) => (info = i), () => {});
+  let openError = $state<string | null>(null);
+
+  async function opening(f: () => Promise<void>) {
+    openError = null;
+    try {
+      await f();
+    } catch (e) {
+      openError = errorMessage(e);
+    }
+  }
 
   let cacheSize = $state<number | null>(null);
   api.imageCacheSize().then((n) => (cacheSize = n), () => {});
@@ -136,8 +149,43 @@
         <span>Image cache: {cacheSize === null ? '…' : formatBytes(cacheSize)}</span>
         <button class="btn small" onclick={clearCache} disabled={!cacheSize}>Clear</button>
       </div>
+      {#if info}
+        <div class="line">
+          <span class="path">
+            <span>Library and settings</span>
+            <code>{info.data_dir}</code>
+          </span>
+          <button class="btn small" onclick={() => opening(() => api.openFolder('data'))}>Open folder</button>
+        </div>
+      {/if}
     </div>
   </section>
+
+  {#if info}
+    <section class="about">
+      <h2>About</h2>
+      <div class="card">
+        <div class="line">
+          <span><strong>screentone</strong> {info.version}</span>
+          <button class="btn small" onclick={() => opening(() => api.openLink(info!.repository))}>Project page</button>
+        </div>
+        <div class="line">
+          <span class="path">
+            <span>Log (attach it to bug reports; the one before it is kept next to it)</span>
+            <code>{info.log_file}</code>
+          </span>
+          <span class="buttons">
+            <button class="btn small" onclick={() => opening(() => api.openLink(`${info!.repository}/issues`))}>Report a bug</button>
+            <button class="btn small" onclick={() => opening(() => api.openFolder('logs'))}>Open folder</button>
+          </span>
+        </div>
+        <div class="line muted small">
+          <span>Free software under the {info.license.replace(' OR ', ' or ')} licences. Not affiliated with Paperback.</span>
+        </div>
+      </div>
+      {#if openError}<p class="error small">{openError}</p>{/if}
+    </section>
+  {/if}
 </div>
 
 <style>
@@ -170,6 +218,26 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
+  }
+  .line + .line {
+    border-top: 1px solid var(--border);
+  }
+  .path {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .path code {
+    font-size: 0.8rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .buttons {
+    display: flex;
+    gap: 8px;
   }
   .setting + .setting {
     border-top: 1px solid var(--border);
