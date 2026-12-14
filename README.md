@@ -7,12 +7,70 @@ of maintaining a separate ecosystem of sources.
 screentone ships with **no sources and no repos**. Users add the extension
 repo URLs they want, the same way they would in Paperback.
 
+![screentone library view](assets/screenshot-library.png)
+
+![screentone reader](assets/screenshot-reader.png)
+
+## Install
+
+Download the latest build from the
+[Releases page](https://github.com/TheyCallMePBJ/screentone/releases).
+screentone is in **pre-release** (0.1.x): it's usable day to day, but expect
+rough edges, and please report what you find (Settings → About → Report a
+bug). Releases are marked as pre-releases, so take the newest one at the top
+of the page rather than looking for GitHub's "Latest" badge.
+
+| Platform | File | Notes |
+|---|---|---|
+| Linux (any distribution) | `screentone_<version>_amd64.AppImage` | Make it executable (`chmod +x`) and run it |
+| Debian, Ubuntu and derivatives | `screentone_<version>_amd64.deb` | `sudo apt install ./screentone_<version>_amd64.deb` |
+| Fedora, openSUSE and other RPM distributions | `screentone-<version>-1.x86_64.rpm` | `sudo dnf install ./screentone-<version>-1.x86_64.rpm` |
+| Windows 10 and 11 | `screentone_<version>_x64-setup.exe` | Installer (recommended) |
+| Windows 10 and 11 | `screentone_<version>_x64_en-US.msi` | The same app as an MSI package |
+
+- Builds are 64-bit x86 only. The Linux packages are built on Ubuntu 22.04,
+  so they need a distribution at least that recent.
+- **Windows builds are unsigned**, so SmartScreen warns the first time you
+  run the installer ("Windows protected your PC"). Choose **More info → Run
+  anyway**.
+- **Updates:** once installed, screentone checks for new versions when it
+  starts (you can turn this off in Settings → About) and installs them from
+  inside the app. Update packages are signed with the project's key, and the
+  app refuses any that don't match it. This works even though the Windows
+  builds aren't code-signed.
+- Your library, sources and logins are kept in
+  `~/.local/share/io.github.theycallmepbj.screentone` on Linux and
+  `%APPDATA%\io.github.theycallmepbj.screentone` on Windows. Settings →
+  Storage opens the folder.
+
+## Getting started
+
+screentone has no sources of its own. You bring a Paperback 0.8 extension
+repo, the same kind you'd add in Paperback.
+
+1. **Add a repo.** Open **Sources**, paste the repo's URL (the folder that
+   contains `versioning.json`) into the box at the top, and press **Add
+   repository**. It has to be a Paperback **0.8** repo: 0.9 and 0.6/0.7
+   extensions use different APIs and won't load.
+2. **Install a source.** The repo's sources are listed under it. Press
+   **Install** on the ones you want. Trackers (AniList, MyAnimeList, …)
+   install the same way; log in from their **Settings** button under
+   **Installed**.
+3. **Browse or search.** **Browse** lists your installed sources: open one
+   for its home page, or use **Search all sources** at the top. Open a title,
+   press **Add to library** to follow it, and start reading.
+
+Titles in your library are checked for new chapters in the background, and
+new ones show up in **Updates**. Sort the library into your own
+**categories** from a title's page or Settings.
+
 ## Goals
 
 - Run unmodified Paperback **0.8** extensions (`@paperback/types` 0.8.x), both
   content sources and trackers (AniList, MyAnimeList, …)
 - A fast, smooth reader for both paged manga and long-strip manhwa
 - A local library with read progress, update checks and downloads
+  (downloads aren't built yet; see the [Roadmap](#roadmap))
 - First-class support for both Linux and Windows
 
 ## Non-goals (for now)
@@ -21,14 +79,15 @@ repo URLs they want, the same way they would in Paperback.
   in alpha. The design keeps room for it (see [Compatibility layers](#compatibility-layers)).
 - Paperback 0.6/0.7 extensions (`paperback-extensions-common` 5.x). That's an
   older, different API.
-- macOS. Tauri supports it, so it may come later, but it isn't tested.
 - Bundling, recommending or hosting any sources or repos
 
-## Architecture
+## How it works
+
+### Architecture
 
 ```
 ┌──────────────── Frontend (Svelte 5 in a Tauri webview) ────────────────┐
-│   Library · Browse/Search · Manga page · Reader · Repos · Settings     │
+│   Library · Browse/Search · Manga page · Reader · Sources · Settings   │
 └──────────────▲────────────────────────────────────┬────────────────────┘
       commands │ (Tauri IPC)                        │ images via custom protocol
 ┌──────────────┴────────────────────────────────────▼────────────────────┐
@@ -41,9 +100,9 @@ repo URLs they want, the same way they would in Paperback.
 │                                ▼                                       │
 │                         Network layer ◄──── Cloudflare flow            │
 │                     (reqwest, shared cookie   (webview window,         │
-│                      jar, rate limits, cache)  cookie hand-off)        │
+│                      jar, rate limits)         cookie hand-off)        │
 │                                                                        │
-│  Library DB (SQLite) · Image cache · Downloads · Tracker queue         │
+│  Library DB (SQLite) · Image cache · Tracker queue · App updater       │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -72,14 +131,16 @@ repo URLs they want, the same way they would in Paperback.
   both assign `this.Sources`, which holds the class `<id>` and its
   `<id>Info` (`SourceInfo`). The host then creates an instance with
   `new Sources[id]()`.
-- Bundles are about 700 KB each because they ship their own cheerio. Cache the
-  compiled bytecode and keep an eye on per-context memory.
+- Bundles are about 700 KB each because they ship their own cheerio. They're
+  compiled from source on every load for now; caching the compiled bytecode
+  is on the roadmap.
 - The host provides the globals QuickJS lacks and the bundles need: `atob`/`btoa`
   (needed at load time), `URL`, a minimal `Intl.NumberFormat`, `console`, and
   `setTimeout`.
 - Calls into the source are async: JS promises are bridged to Rust futures.
-- Give each call a timeout, and a memory limit per context, so one broken
-  source can't hang the app or eat memory.
+- Each call has a timeout (90 s) and a CPU-time limit (30 s), and each context
+  a memory limit (512 MB), so one broken source can't hang the app or eat
+  memory.
 
 ### Compatibility layers
 All Paperback-specific behavior lives in `compat/v08`. The rest of the app
@@ -96,6 +157,7 @@ trait Source {
     async fn pages(&self, manga_id: &str, chapter_id: &str) -> Result<Vec<String>>;
     async fn home_sections(&self, on_section: impl FnMut(HomeSection)) -> Result<()>; // streams
     async fn view_more(&self, section_id: &str, cursor: Option<&Cursor>) -> Result<Page<MangaTile>>;
+    async fn fetch_image(&self, url: &str) -> Result<HttpResponse>; // through the interceptor
     async fn cloudflare_bypass_request(&self) -> Result<Option<HttpRequest>>;
     // Forms (settings, logins, tracker progress)
     async fn source_menu(&self) -> Result<Form>;
@@ -175,12 +237,14 @@ MangaKatana, Anilist and MyAnimeList):
 
 ### Network layer
 - One `reqwest` client with **rustls**, which avoids OpenSSL on Windows.
-- A cookie jar shared by all sources (`reqwest_cookie_store`), saved to disk.
+- A cookie jar shared by all sources (`reqwest_cookie_store`), saved to disk
+  (`cookies.json` in the data folder).
 - Per-request-manager rate limiting that honors each `requestsPerSecond`
   (one source can have several managers). Requests over the limit are queued,
   not rejected.
 - Header names are lowercase in sources, so merge them case-insensitively.
-- An HTTP cache for covers and metadata, plus a separate image cache for pages.
+- Page images and covers go to a size-capped disk cache (1 GB, cleared from
+  Settings). Chapter lists are kept in the library database.
 
 ### Cloudflare flow
 AsuraScans' detail and chapter pages return `403` with `cf-mitigated:
@@ -197,7 +261,8 @@ webview flow below is still needed for real interactive challenges.
 2. Open a Tauri webview window on the request returned by the source's
    `getCloudflareBypassRequestAsync()`. Check for that method; the
    `CLOUDFLARE_BYPASS_REQUIRED` intent bit isn't reliable.
-3. The user or the page passes the challenge, and the window closes.
+3. The user or the page passes the challenge, and the window closes once
+   `cf_clearance` appears.
 4. Copy the cookies (`cf_clearance` and others) into the shared jar.
 5. Send later requests with the **same user agent as the webview**, or the
    cookies are rejected.
@@ -206,28 +271,30 @@ webview flow below is still needed for real interactive challenges.
 - Getting cookies out of the webview works differently on WebKitGTK and
   WebView2. Tauri 2 has `Webview::cookies()` / `cookies_for_url()` (they include
   HttpOnly cookies), but there's a report of `cookies()` hanging on Windows when
-  called synchronously. Call it async. On WebKitGTK, the spike
+  called synchronously, so the app calls it async. The spike
   (`spikes/cloudflare`, wry 0.55 / tao 0.35, the versions Tauri 2.11 uses)
-  reads the HttpOnly `cf_clearance` with `cookies_for_url()` from the event
-  loop without hanging. Windows is still to be verified.
+  reads the HttpOnly `cf_clearance` with `cookies_for_url()` without hanging
+  on both WebKitGTK and WebView2.
 - Cloudflare may still block non-browser requests because the TLS connection
   doesn't look like a browser's, even with valid cookies. If that happens, the
   fallback is sending that source's requests through a hidden webview.
-- Test both of these early, on both platforms.
+- No source has challenged the app itself yet, so the in-app flow hasn't had
+  a live test (tracked in Milestone 3).
 
 ### Image pipeline
 Images are where performance is won or lost:
-- Serve pages to the frontend through a **custom protocol**
-  (`screentone://page/<source>/<chapter>/<n>`), never as base64 over IPC.
+- Serve pages and covers to the frontend through a **custom protocol**
+  (`img`, with paths like `i/<source id>/<base64url image URL>`), never as
+  base64 over IPC.
 - Rust fetches the image **through the source's `interceptRequest`**, so it
   gets the source's user agent, referer, etc. (the AsuraScans CDN returns 403
   without a browser UA). It then caches it and streams it back.
 - Detect the image type from its magic bytes. Some hosts send
   `application/octet-stream` (MangaKatana).
-- Images often come from hosts other than the source's site, so key cookies
-  and limits on the request host.
-- In long-strip mode, only render the pages near the viewport. Preload ahead,
-  drop pages far behind, and use `decoding="async"` on images.
+- Images often come from hosts other than the source's site. The shared
+  cookie jar matches cookies on each request's own host.
+- In long-strip mode, only the pages near the viewport get an image (4
+  behind, 8 ahead); images use `decoding="async"`.
 
 ### Storage
 - **SQLite** (`rusqlite`, bundled) in `library.db`: the library, stored
@@ -248,8 +315,8 @@ Images are where performance is won or lost:
   across the sources, update checks cover all of them, and tracker links
   and title settings belong to the main title. The library shows counts and
   "continue" for the source read from last.
-  Installed repos and sources stay in `sources/sources.json` next to the
-  bundles.
+- Installed repos and sources are listed in `sources/sources.json`, next to
+  the bundles.
 - Secrets from the state manager's `keychain` (OAuth tokens) are stored
   encrypted (XChaCha20-Poly1305) in SQLite. The key is in the OS keyring
   (`keyring` crate: Secret Service / Windows Credential Manager). One
@@ -260,65 +327,32 @@ Images are where performance is won or lost:
 - Use Tauri's path API or the `directories` crate for every location. Never
   hardcode paths.
 
-## Stack
-
-| Layer | Choice |
-|---|---|
-| App shell | Tauri 2 |
-| Frontend | Svelte 5 + TypeScript (Vite) |
-| JS engine | `rquickjs` |
-| Async | `tokio` |
-| HTTP | `reqwest` (rustls) + `reqwest_cookie_store` |
-| Database | `sqlx` (SQLite) or `rusqlite` |
-| Secrets | `keyring` |
-| Serialization | `serde`, `serde_json` |
-| Errors | `thiserror` (libraries), `anyhow` (CLI/app) |
-| Logging | `tracing` |
-| CLI | `clap` |
-
-## Repository layout
-
-```
-screentone/
-├── Cargo.toml              # workspace
-├── crates/
-│   ├── core/               # extension host, compat/v08, net, library, cache
-│   │   └── src/
-│   │       ├── runtime/    # rquickjs host, promise bridging, limits
-│   │       ├── compat/
-│   │       │   └── v08/    # Paperback 0.8 shim
-│   │       ├── source.rs   # version-neutral Source trait + models
-│   │       ├── repo/       # repo index, install, updates
-│   │       ├── net/        # client, cookies, rate limits
-│   │       └── library/    # SQLite models + queries
-│   └── cli/                # screentone-cli: test harness
-├── src-tauri/              # Tauri app (commands, custom protocol, windows)
-└── ui/                     # Svelte frontend
-```
-
-## Cross-platform notes
+### Cross-platform notes
 
 - **Webviews differ:** WebKitGTK on Linux, WebView2 on Windows. Rendering
   performance and Cloudflare behavior will differ, so test the reader and the
   Cloudflare flow on both.
-- **CI from the first commit:** a GitHub Actions matrix (`ubuntu-latest` +
-  `windows-latest`) running `npm run check`, the frontend build, `cargo build`,
-  `cargo test` and `cargo clippy`.
-  Add `tauri-action` later for AppImage, deb and MSI/NSIS builds.
+- **CI:** a GitHub Actions matrix (`ubuntu-latest` + `windows-latest`,
+  `ci.yml`) runs `cargo fmt`, `npm run check`, the UI tests, the frontend
+  build, `cargo build`, `cargo clippy` and `cargo test` on every push to
+  `main` and every pull request.
+  Release builds use `tauri-action` (`release.yml`; see
+  [Releasing](#releasing)).
 - **Windows testing:** cross-compiling Tauri for Windows from Linux isn't
   reliable. Use CI builds and a Windows VM.
-- **Download file names:** strip `< > : " / \ | ? *`, avoid reserved names
-  (`CON`, `NUL`, `COM1`…), drop trailing dots and spaces, and keep paths
-  under 260 characters.
+- **Download file names** (for downloads, once they exist): strip
+  `< > : " / \ | ? *`, avoid reserved names (`CON`, `NUL`, `COM1`…), drop
+  trailing dots and spaces, and keep paths under 260 characters.
 - **Build dependency:** `rquickjs` compiles QuickJS (C). That works with the
-  MSVC toolchain on Windows and gcc/clang on Linux. Document it in the build
-  instructions.
+  MSVC toolchain on Windows and gcc/clang on Linux (see
+  [Development](#development)).
 
 ## Development
 
 Needs Rust 1.92+ and Node 22+. On Linux, the webview build dependencies are
 `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev` (Debian and
-Ubuntu names). Windows needs the MSVC toolchain; WebView2 ships with Windows.
+Ubuntu names), plus a C compiler for QuickJS. Windows needs the MSVC
+toolchain; WebView2 ships with Windows.
 
 ```sh
 npm install                   # once
@@ -339,10 +373,13 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
   installed release: `~/.local/share/io.github.theycallmepbj.screentone.dev`
   on Linux, `%APPDATA%\io.github.theycallmepbj.screentone.dev` on Windows.
   Its window is titled "screentone (dev)".
-- The CLI's `install` writes to the same data directory the app reads, so
-  sources installed from the terminal show up in the app. Once installed,
-  `-s <SourceId>` works without `--repo`. The CLI also uses the app's
-  `library.db` for extension state, so logins made in the app work there.
+- The CLI keeps its own data (installed sources, extension state, cookies)
+  in `screentone/cli` under the platform data folder
+  (`~/.local/share/screentone/cli` on Linux). It uses the same layout as the
+  app, so `--data-dir <app data folder>` (before the command) points it at
+  the app's sources and logins instead, for example the development copy's
+  folder above. Once a source is installed, `-s <SourceId>` works without
+  `--repo`. `screentone-cli --help` lists every command.
 - `npm run test:ui` serves the real frontend with Vite and drives it in
   headless Chrome; `ui/tests/fake-backend.js` stands in for the Rust
   commands. It finds Chrome/Chromium in the usual places, or set `CHROME`.
@@ -353,7 +390,6 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
   (any route from the address bar after `#/`) opens the app on that page,
   and `SCREENTONE_EVAL=<js>` runs a line of JavaScript there (to click
   through a flow when no input tool is available).
-
 - `crates/core/tests/extensions/` contains hand-written test extensions in
   both bundle shapes (esbuild and browserify). `crates/core/tests/fixtures/`
   contains their recorded responses. CI runs only these.
@@ -366,11 +402,54 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
   `logs/screentone.log` in its data folder (the previous run's is kept as
   `screentone.previous.log`); Settings → About opens the folder.
 
+### Stack
+
+| Layer | Choice |
+|---|---|
+| App shell | Tauri 2 (+ `tauri-plugin-updater`) |
+| Frontend | Svelte 5 + TypeScript (Vite) |
+| JS engine | `rquickjs` |
+| Async | `tokio` |
+| HTTP | `reqwest` (rustls) + `reqwest_cookie_store` |
+| Database | `rusqlite` (bundled SQLite) |
+| Secrets | `keyring` + `chacha20poly1305` |
+| Serialization | `serde`, `serde_json` |
+| Errors | `thiserror` (libraries), `anyhow` (CLI/app) |
+| Logging | `tracing` |
+| CLI | `clap` |
+| UI tests | `puppeteer-core` against headless Chrome |
+
+### Repository layout
+
+```
+screentone/
+├── Cargo.toml              # workspace
+├── crates/
+│   ├── core/               # extension host, compat/v08, net, library, images
+│   │   ├── src/
+│   │   │   ├── runtime/    # rquickjs host, JS environment, promise bridging, limits
+│   │   │   ├── compat/
+│   │   │   │   └── v08/    # Paperback 0.8 shim
+│   │   │   ├── source.rs   # version-neutral Source trait + models
+│   │   │   ├── repo/       # repo index, install, updates
+│   │   │   ├── net/        # client, cookies, rate limits, record/replay
+│   │   │   ├── library/    # SQLite schema, library, categories, trackers, secrets
+│   │   │   ├── images.rs   # image cache, content-type sniffing
+│   │   │   └── oauth.rs    # OAuth flows for login buttons
+│   │   └── tests/          # test extensions + recorded fixtures
+│   └── cli/                # screentone-cli: test harness
+├── src-tauri/              # Tauri app (commands, custom protocol, windows, updater)
+├── ui/                     # Svelte frontend (src/) and its tests (tests/)
+├── scripts/                # npm helpers (tauri.mjs)
+├── spikes/cloudflare/      # the Milestone 0 Cloudflare spike
+└── .github/workflows/      # CI, release builds, update feed
+```
+
 ### Releasing
 
 1. Set the new version in `Cargo.toml` (workspace) and
    `src-tauri/tauri.conf.json`, commit, and push.
-2. Tag it: `git tag v0.1.1 && git push origin v0.1.1`. `release.yml` builds
+2. Tag it: `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` builds
    Linux (AppImage, deb, rpm) and Windows (NSIS, MSI) and makes a **draft**
    pre-release with the packages, their update signatures and `latest.json`.
    It stops early if the tag and the two versions don't match.
@@ -382,10 +461,16 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
 Update files are signed with the key in the repository secrets
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; the
 app checks them against the public key in `tauri.conf.json`. A local
-`npm run tauri build` needs those two set in the environment too (or
-`--config '{"bundle":{"createUpdaterArtifacts":false}}'`). If the private
-key is ever lost, installed copies can't update to builds signed with a new
-one; they'd have to be reinstalled by hand.
+`npm run tauri build` needs those two set in the environment too, or stops
+with "A public key has been found, but no private key". To build without
+them, turn the update files off:
+
+```sh
+npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
+```
+
+If the private key is ever lost, installed copies can't update to builds
+signed with a new one; they'd have to be reinstalled by hand.
 
 ## Roadmap
 
@@ -402,7 +487,7 @@ one; they'd have to be reinstalled by hand.
 - [x] Look at prior art: other Paperback-compatible runtimes, Suwayomi's
       extension handling, and Paperback's own toolchain
 
-### Milestone 0: CLI harness (pure Rust, no Tauri)
+### Milestone 0: CLI harness (pure Rust, no Tauri) ✅
 - [x] Workspace + CI matrix (Linux + Windows)
 - [x] Cloudflare spike on both OSes: pass the AsuraScans challenge in a
       webview, pull `cf_clearance` out, and replay it from reqwest with the
@@ -416,11 +501,11 @@ one; they'd have to be reinstalled by hand.
 - [x] `screentone-cli search <source> "<query>"`
 - [x] `screentone-cli home|details|chapters|pages` working end to end
 - [x] Rate limiting (queued), re-entrant async interceptors, concurrent `schedule`
-- [x] State manager (in-memory for the CLI)
+- [x] State manager (in memory at first; SQLite since Milestone 2)
 - [x] Integration tests against saved (recorded) responses, so CI doesn't
       depend on live sites
 
-### Milestone 1: reader MVP
+### Milestone 1: reader MVP ✅
 - [x] Tauri 2 + Svelte shell
 - [x] Custom protocol image serving + cache (image requests through the JS
       interceptor; content type sniffed from bytes)
@@ -434,7 +519,7 @@ one; they'd have to be reinstalled by hand.
 - [x] Pulled forward from Milestone 2: add repos by URL and install, update
       and remove sources, so there is something to browse
 
-### Milestone 2: library + trackers
+### Milestone 2: library + trackers ✅
 - [x] Add repo by URL, install/update/remove sources (done in Milestone 1)
 - [x] Library with read progress and "continue reading"
 - [x] Update checks for new chapters (re-fetch `getChapters` and diff; 0.8 has
@@ -444,8 +529,8 @@ one; they'd have to be reinstalled by hand.
 - [x] Dynamic UI: handle registry and a Svelte renderer for DUI forms
       (source menus, settings, tracker progress forms)
 - [x] OAuth button: webview login with `paperback://` redirect interception;
-      PKCE, code and implicit flows (tested on Linux against a local fake
-      provider; a real MAL/Anilist login is in the Windows checklist)
+      PKCE, code and implicit flows (real MyAnimeList and AniList logins
+      and tracking work on Linux and Windows)
 - [x] Tracker support: link titles to tracker titles from the manga page,
       persisted read-action queue, `processChapterReadActionQueue` shortly
       after reading and on a retry schedule
@@ -458,30 +543,29 @@ one; they'd have to be reinstalled by hand.
       filters
 
 ### Milestone 3: hardening
-- [ ] Cloudflare flow tested on both platforms, plus the hidden-webview
-      fallback if the spike showed it's needed
+- [ ] Cloudflare flow tested live in the app on both platforms, plus the
+      hidden-webview fallback if it turns out to be needed
 - [ ] Downloads (safe file names, resume)
 - [x] Per-call timeouts and context memory limits; error reporting in the UI
       (failures by kind, background failures shown in a corner message, all
       of them in the log file)
 - [ ] Bytecode caching for the ~700 KB bundles
 
-### Milestone 4: first release (0.1.0, marked pre-release)
+### Milestone 4: first release (0.1.0, marked pre-release) ✅
 - [x] Tested on Linux and Windows
 - [x] About section (version, data and log folders, bug report link) and a
       log file (`logs/screentone.log` in the data folder, plus the previous
       run's)
 - [x] Per-call timeouts and error reporting in the UI (from Milestone 3)
-- [ ] Release builds via `tauri-action` on `v*` tags, into a draft GitHub
+- [x] Release builds via `tauri-action` on `v*` tags, into a draft GitHub
       release: AppImage, deb, rpm, NSIS and MSI
-- [ ] In-app updates (Tauri updater, signed with the project's key)
-- [ ] Windows builds are unsigned for now (SmartScreen will warn); code
-      signing through SignPath later
+- [x] In-app updates (Tauri updater, signed with the project's key; the
+      feed is `latest.json` on the `updates` branch)
 
 ### Later
+- [ ] Windows code signing (through SignPath), so SmartScreen stops warning
 - [ ] AUR and Flathub packages; winget once Windows builds are signed
 - [ ] `compat/v09` once Paperback 0.9 is officially released
-- [ ] macOS
 
 ## Legal
 
