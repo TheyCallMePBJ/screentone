@@ -355,6 +355,27 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
   `logs/screentone.log` in its data folder (the previous run's is kept as
   `screentone.previous.log`); Settings → About opens the folder.
 
+### Releasing
+
+1. Set the new version in `Cargo.toml` (workspace) and
+   `src-tauri/tauri.conf.json`, commit, and push.
+2. Tag it: `git tag v0.1.1 && git push origin v0.1.1`. `release.yml` builds
+   Linux (AppImage, deb, rpm) and Windows (NSIS, MSI) and makes a **draft**
+   pre-release with the packages, their update signatures and `latest.json`.
+   It stops early if the tag and the two versions don't match.
+3. Look the draft over, edit its notes, and publish it. `update-feed.yml`
+   then copies its `latest.json` to the `updates` branch, which installed
+   copies check (at startup, and from Settings → About). Until it's
+   published, nobody is offered it.
+
+Update files are signed with the key in the repository secrets
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; the
+app checks them against the public key in `tauri.conf.json`. A local
+`npm run tauri build` needs those two set in the environment too (or
+`--config '{"bundle":{"createUpdaterArtifacts":false}}'`). If the private
+key is ever lost, installed copies can't update to builds signed with a new
+one; they'd have to be reinstalled by hand.
+
 ## Roadmap
 
 ### Step 0: investigate (no app code) ✅

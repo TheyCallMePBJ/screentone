@@ -161,6 +161,15 @@ export interface Resume {
   started: boolean;
 }
 
+export interface AppUpdate {
+  version: string;
+  notes: string | null;
+  /** False for a copy not installed from a release package (download it instead). */
+  can_install: boolean;
+  /** The release's page. */
+  page: string;
+}
+
 export interface AppInfo {
   version: string;
   repository: string;
@@ -363,6 +372,9 @@ export const api = {
   openLink: (url: string) => invoke<void>('open_link', { url }),
   /** Puts a failure the UI noticed in the app's log file. */
   logUiError: (message: string) => invoke<void>('log_ui_error', { message }),
+  checkAppUpdate: () => invoke<AppUpdate | null>('check_app_update'),
+  /** Installs the update and restarts; resolves only if it failed to. */
+  installAppUpdate: () => invoke<void>('install_app_update'),
 
   library: () => invoke<LibraryEntry[]>('library'),
   history: (limit: number) => invoke<LibraryEntry[]>('history', { limit }),
@@ -422,6 +434,11 @@ export function onTrackersSynced(f: () => void): Promise<UnlistenFn> {
 /** Called when the library changes behind the page's back (update checks). */
 export function onLibraryChanged(f: () => void): Promise<UnlistenFn> {
   return listen('library-changed', f);
+}
+
+/** Download progress of an app update: bytes so far, and the total if known. */
+export function onAppUpdateProgress(f: (done: number, total: number | null) => void): Promise<UnlistenFn> {
+  return listen<[number, number | null]>('app-update-progress', (e) => f(e.payload[0], e.payload[1]));
 }
 
 export function onUpdateProgress(f: (p: UpdateProgress) => void): Promise<UnlistenFn> {

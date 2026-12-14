@@ -1,6 +1,7 @@
 //! screentone desktop app.
 
 mod about;
+mod app_update;
 mod cloudflare;
 mod commands;
 mod error;
@@ -19,6 +20,7 @@ use crate::state::AppState;
 
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let paths = app.path();
             // SCREENTONE_DATA_DIR keeps data and cache in one folder instead
@@ -93,6 +95,8 @@ pub fn run() {
             about::open_folder,
             about::open_link,
             about::log_ui_error,
+            app_update::check_app_update,
+            app_update::install_app_update,
             library::library,
             library::history,
             library::manga_state,

@@ -14,6 +14,7 @@
   import Reader from './routes/reader/Reader.svelte';
   import Settings from './routes/Settings.svelte';
   import Toasts from './components/Toasts.svelte';
+  import UpdateBanner from './components/UpdateBanner.svelte';
 
   let p = $derived(route.path);
   let reading = $derived(p[0] === 'read' && p.length === 4);
@@ -129,6 +130,7 @@
       </a>
     </nav>
     <main bind:this={main}>
+      <UpdateBanner />
       {#if p.length === 0}
         <Library />
       {:else if p[0] === 'updates' && p.length === 1}

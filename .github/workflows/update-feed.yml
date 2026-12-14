@@ -1,0 +1,35 @@
+name: Update feed
+
+# When a release is published, its `latest.json` (made by release.yml) is
+# copied to the `updates` branch, which installed copies read (see
+# plugins.updater.endpoints in tauri.conf.json). A branch rather than
+# GitHub's "latest release" link, since that skips pre-releases; and only on
+# publishing, so drafts never reach anyone.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Download the release's latest.json
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
+
+      - name: Publish it on the updates branch
+        working-directory: feed
+        run: |
+          # The branch holds just this file; each release replaces it.
+          git init -q -b updates
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add latest.json
+          git commit -q -m "Update feed: $TAG"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" updates

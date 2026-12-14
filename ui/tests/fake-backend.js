@@ -266,6 +266,8 @@
     }),
     open_folder: () => null,
     open_link: () => null,
+    check_app_update: () => fake.appUpdate,
+    install_app_update: () => null,
     installed_sources: () => [
       { id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false },
       ...(opts.otherSources ?? []).map((id) => ({ id, name: `${id} Source`, version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false })),
@@ -476,6 +478,8 @@
   const fake = {
     chapterCount,
     failing: new Set(),
+    /** What `check_app_update` finds. */
+    appUpdate: opts.appUpdate ?? null,
     /** Commands that fail, with the error they throw. */
     failures: new Map(),
     fail(cmd, error = { kind: 'other', message: 'it broke' }) {

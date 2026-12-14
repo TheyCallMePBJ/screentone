@@ -2,6 +2,9 @@
   // App settings: what titles start with in the reader and chapter list,
   // and storage.
   import { api, errorMessage, type AppInfo } from '../lib/api';
+  import { appUpdate, autoCheck, checkForAppUpdate, installAppUpdate, setAutoCheck } from '../lib/appupdate.svelte';
+
+  let checkAtStart = $state(autoCheck());
   import { defaults, setDefault, type Settings } from '../lib/settings.svelte';
   import Spinner from '../components/Spinner.svelte';
 
@@ -168,6 +171,42 @@
         <div class="line">
           <span><strong>screentone</strong> {info.version}</span>
           <button class="btn small" onclick={() => opening(() => api.openLink(info!.repository))}>Project page</button>
+        </div>
+        <div class="line" data-setting="appUpdates">
+          <span class="path">
+            <span>
+              {#if appUpdate.checking}
+                Checking for updates…
+              {:else if appUpdate.installing}
+                Downloading {appUpdate.available?.version}{appUpdate.progress !== null
+                  ? ` · ${Math.round(appUpdate.progress * 100)}%`
+                  : '…'}
+              {:else if appUpdate.available}
+                Version {appUpdate.available.version} is out.
+              {:else if appUpdate.checked}
+                This is the latest version.
+              {:else}
+                Updates
+              {/if}
+            </span>
+            {#if appUpdate.error}<span class="error small">{appUpdate.error}</span>{/if}
+            <label class="small muted">
+              <input type="checkbox" bind:checked={checkAtStart} onchange={() => setAutoCheck(checkAtStart)} />
+              Check when the app starts
+            </label>
+          </span>
+          <span class="buttons">
+            {#if appUpdate.available}
+              <button class="btn small ghost" onclick={() => opening(() => api.openLink(appUpdate.available!.page))}>What's new</button>
+              {#if appUpdate.available.can_install}
+                <button class="btn small primary" disabled={appUpdate.installing} onclick={installAppUpdate}>Install and restart</button>
+              {:else}
+                <button class="btn small primary" onclick={() => opening(() => api.openLink(appUpdate.available!.page))}>Download</button>
+              {/if}
+            {:else}
+              <button class="btn small" disabled={appUpdate.checking} onclick={checkForAppUpdate}>Check for updates</button>
+            {/if}
+          </span>
         </div>
         <div class="line">
           <span class="path">

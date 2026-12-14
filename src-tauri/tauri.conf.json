@@ -38,6 +38,18 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI1MjUxRUIzQjA2NUU2ODEKUldTQjVtV3dzeDRsSloyRFg1bzRQZnJwWm9uK0lSd1pyQm1JaTVVN1hDMlJ2T2RzamVtUmpER0cK",
+      "endpoints": [
+        "https://raw.githubusercontent.com/TheyCallMePBJ/screentone/updates/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

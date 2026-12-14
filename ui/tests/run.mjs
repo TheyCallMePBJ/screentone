@@ -725,6 +725,46 @@ await scenario('errors are shown and logged', async () => {
   await lib.close();
 });
 
+await scenario('app updates', async () => {
+  const page = await open('settings');
+  const line = () => page.$eval('[data-setting="appUpdates"]', (e) => e.textContent.replace(/\s+/g, ' ').trim());
+  await until(async () => !!(await page.$('[data-setting="appUpdates"]')));
+  await clickText(page, '[data-setting="appUpdates"] .btn', 'Check for updates');
+  await until(async () => (await line()).includes('latest version'));
+  check('no update: says this is the latest', (await line()).includes('This is the latest version.'));
+  check('no banner without an update', !(await page.$('.banner')));
+
+  const release = 'https://github.com/TheyCallMePBJ/screentone/releases/tag/v0.2.0';
+  await page.evaluate((page) => (window.__fake.appUpdate = { version: '0.2.0', notes: 'Fixes', can_install: true, page }), release);
+  await clickText(page, '[data-setting="appUpdates"] .btn', 'Check for updates');
+  await until(async () => !!(await page.$('.banner')));
+  check('an update shows the banner', (await text(page, '.banner strong'))[0] === 'screentone 0.2.0 is out.');
+  check('…and in Settings', (await line()).includes('Version 0.2.0 is out.'));
+  await shot(page, 'update-banner');
+  await clickText(page, '.banner .btn', "What's new");
+  await until(async () => (await calls(page, 'open_link')).length);
+  check("What's new opens the release", (await calls(page, 'open_link'))[0]?.url === release);
+  await clickText(page, '.banner .btn', 'Install and restart');
+  await until(async () => (await calls(page, 'install_app_update')).length);
+  check('Install and restart installs', (await calls(page, 'install_app_update')).length === 1);
+  await clickText(page, '.banner .btn', 'Later');
+  await until(async () => !(await page.$('.banner')));
+  check('Later hides the banner', !(await page.$('.banner')));
+  await page.close();
+
+  // A copy not installed from a package is sent to the release page.
+  const dev = await open('settings', { appUpdate: { version: '0.2.0', notes: null, can_install: false, page: release } });
+  await until(async () => !!(await dev.$('[data-setting="appUpdates"]')));
+  await clickText(dev, '[data-setting="appUpdates"] .btn', 'Check for updates');
+  await until(async () => !!(await dev.$('.banner')));
+  check('without a package: Download instead of Install', (await text(dev, '.banner .btn')).includes('Download') && !(await text(dev, '.banner .btn')).includes('Install and restart'));
+  await clickText(dev, '.banner .btn', 'Download');
+  await until(async () => (await calls(dev, 'open_link')).length);
+  check('Download opens the release page', (await calls(dev, 'open_link'))[0]?.url === release);
+  check('the startup check is off for development builds', (await calls(dev, 'check_app_update')).length === 1);
+  await dev.close();
+});
+
 // ---- reading (Milestone 1) ------------------------------------------------------------------
 
 await scenario('strip reader', async () => {
