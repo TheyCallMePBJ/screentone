@@ -6,7 +6,7 @@
     "dev:ui": "node node_modules/vite/bin/vite.js",
     "build:ui": "node node_modules/vite/bin/vite.js build",
     "check": "node node_modules/svelte-check/bin/svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
-    "tauri": "node node_modules/@tauri-apps/cli/tauri.js",
+    "tauri": "node scripts/tauri.mjs",
     "test:ui": "node ui/tests/run.mjs"
   },
   "dependencies": {

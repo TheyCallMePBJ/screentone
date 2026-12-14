@@ -328,6 +328,12 @@ cargo run -p screentone-cli -- installed
 cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, as JSON
 ```
 
+- `npm run tauri dev` builds a development copy with its own app id
+  (`src-tauri/tauri.dev.conf.json`, through `scripts/tauri.mjs`), so its
+  library, sources, logins and webview cookies are kept apart from an
+  installed release: `~/.local/share/io.github.theycallmepbj.screentone.dev`
+  on Linux, `%APPDATA%\io.github.theycallmepbj.screentone.dev` on Windows.
+  Its window is titled "screentone (dev)".
 - The CLI's `install` writes to the same data directory the app reads, so
   sources installed from the terminal show up in the app. Once installed,
   `-s <SourceId>` works without `--repo`. The CLI also uses the app's
