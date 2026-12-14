@@ -55,6 +55,11 @@ pub enum Error {
     /// exchange failed).
     #[error("login failed: {0}")]
     Login(String),
+
+    /// A request the library can't do as asked (an empty or taken name, …);
+    /// the message says why.
+    #[error("{0}")]
+    Invalid(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

@@ -526,3 +526,75 @@ fn unnumbered_chapters_are_not_shared() {
     l.set_read("A", "a", &["A1".into()], true).unwrap();
     assert!(read_ids(&l, "B", "b").is_empty());
 }
+
+#[test]
+fn categories_are_named_ordered_and_removable() {
+    let l = lib();
+    let reading = l.add_category(" Reading ").unwrap();
+    let later = l.add_category("Plan to read").unwrap();
+    assert_eq!(reading.name, "Reading");
+    // Names are unique ignoring case, and can't be blank.
+    assert!(l.add_category("reading").is_err());
+    assert!(l.add_category("  ").is_err());
+    assert!(l.rename_category(later.id, "READING").is_err());
+    l.rename_category(later.id, "Later").unwrap();
+
+    l.order_categories(&[later.id]).unwrap();
+    let names: Vec<_> = l
+        .categories()
+        .unwrap()
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    assert_eq!(names, ["Later", "Reading"]);
+
+    l.remember("A", "a", "T", "").unwrap();
+    l.set_in_library("A", "a", true).unwrap();
+    // Unknown ids are ignored; ids come back in category order.
+    let set = l
+        .set_manga_categories("A", "a", &[reading.id, 999, later.id])
+        .unwrap();
+    assert_eq!(set, [later.id, reading.id]);
+    assert_eq!(l.library().unwrap()[0].categories, [later.id, reading.id]);
+    assert_eq!(
+        l.entry("A", "a").unwrap().unwrap().categories,
+        [later.id, reading.id]
+    );
+
+    // Deleting a category leaves its titles in the library.
+    l.remove_category(later.id).unwrap();
+    assert_eq!(l.library().unwrap()[0].categories, [reading.id]);
+    assert_eq!(l.categories().unwrap().len(), 1);
+}
+
+#[test]
+fn categories_belong_to_the_series() {
+    let l = two_sources(2);
+    let c = l.add_category("Favourites").unwrap();
+    l.add_source("A", "a", "B", "b").unwrap();
+    // Set from the attached source: the series is in it.
+    l.set_manga_categories("B", "b", &[c.id]).unwrap();
+    assert_eq!(l.library().unwrap()[0].categories, [c.id]);
+    assert_eq!(l.manga_categories("A", "a").unwrap(), [c.id]);
+    // A new main source takes them over.
+    l.set_main_source("B", "b").unwrap();
+    let e = &l.library().unwrap()[0];
+    assert_eq!(
+        (e.source_id.as_str(), e.categories.as_slice()),
+        ("B", [c.id].as_slice())
+    );
+}
+
+#[test]
+fn merging_entries_merges_their_categories() {
+    let l = two_sources(2);
+    let x = l.add_category("X").unwrap();
+    let y = l.add_category("Y").unwrap();
+    l.set_in_library("B", "b", true).unwrap();
+    l.set_manga_categories("A", "a", &[x.id]).unwrap();
+    l.set_manga_categories("B", "b", &[x.id, y.id]).unwrap();
+    l.add_source("A", "a", "B", "b").unwrap();
+    let all = l.library().unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].categories, [x.id, y.id]);
+}

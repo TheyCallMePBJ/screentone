@@ -214,7 +214,7 @@ fn take_over(db: &Connection, from: &SourceRef, to: &SourceRef) -> Result<()> {
         "UPDATE manga SET in_library = 0, added_at = NULL WHERE source_id = ?1 AND manga_id = ?2",
         params![from.source_id, from.manga_id],
     )?;
-    for table in ["tracker_links", "manga_settings"] {
+    for table in ["tracker_links", "manga_settings", "manga_categories"] {
         db.execute(
             &format!(
                 "UPDATE OR IGNORE {table} SET source_id = ?3, manga_id = ?4

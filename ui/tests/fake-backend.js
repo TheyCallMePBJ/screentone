@@ -78,6 +78,19 @@
   };
   // Series read from several sources: attached title key -> main title key.
   const groups = new Map();
+  // Categories: { id, name } in order; main title key -> Set of ids.
+  let categories = (opts.categories ?? []).map((name, i) => ({ id: i + 1, name }));
+  let nextCategory = categories.length + 1;
+  const inCategories = new Map();
+  const categoriesOf = (s, m) => {
+    const set = inCategories.get(mainOf(s, m)) ?? new Set();
+    return categories.filter((c) => set.has(c.id)).map((c) => c.id);
+  };
+  const moveCategories = (from, to) => {
+    const set = new Set([...(inCategories.get(to) ?? []), ...(inCategories.get(from) ?? [])]);
+    inCategories.delete(from);
+    if (set.size) inCategories.set(to, set);
+  };
   const mainOf = (s, m) => groups.get(key(s, m)) ?? key(s, m);
   const members = (s, m) => {
     const main = mainOf(s, m);
@@ -118,6 +131,7 @@
       in_library: main?.in_library ?? e.in_library,
       sources: members(s, m),
       reading: { source_id: s, manga_id: m },
+      categories: categoriesOf(s, m),
     };
   };
   const library = () => [...manga.values()].filter((e) => e.in_library && !groups.has(key(e.source_id, e.manga_id))).map((e) => entry(e.source_id, e.manga_id));
@@ -360,6 +374,7 @@
       const main = mainOf(source, m);
       const other = key(otherSource, otherManga);
       groups.set(other, main);
+      moveCategories(other, main);
       const o = manga.get(other);
       if (o.in_library) manga.get(main).in_library = true;
       o.in_library = false;
@@ -390,12 +405,42 @@
         for (const [a, b] of groups) if (b === old) groups.set(a, k);
         groups.delete(k);
         groups.set(old, k);
+        moveCategories(old, k);
         manga.get(k).in_library = manga.get(old).in_library;
         manga.get(old).in_library = false;
       }
       return handlers.manga_state({ source, manga: m });
     },
     default_manga_settings: () => defaultSettings,
+    categories: () => categories.map((c) => ({ ...c })),
+    add_category: ({ name }) => {
+      name = name.trim();
+      if (!name) throw { kind: 'other', message: 'a category needs a name' };
+      if (categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw { kind: 'other', message: `there's already a category called "${name}"` };
+      const c = { id: nextCategory++, name };
+      categories.push(c);
+      return { ...c };
+    },
+    rename_category: ({ id, name }) => {
+      name = name.trim();
+      if (!name) throw { kind: 'other', message: 'a category needs a name' };
+      if (categories.some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase())) throw { kind: 'other', message: `there's already a category called "${name}"` };
+      categories.find((c) => c.id === id).name = name;
+      return null;
+    },
+    remove_category: ({ id }) => {
+      categories = categories.filter((c) => c.id !== id);
+      for (const set of inCategories.values()) set.delete(id);
+      return null;
+    },
+    order_categories: ({ ids }) => {
+      categories = [...ids.map((id) => categories.find((c) => c.id === id)).filter(Boolean), ...categories.filter((c) => !ids.includes(c.id))];
+      return null;
+    },
+    set_manga_categories: ({ source, manga: m, ids }) => {
+      inCategories.set(mainOf(source, m), new Set(ids.filter((id) => categories.some((c) => c.id === id))));
+      return categoriesOf(source, m);
+    },
     updates: ({ limit }) => {
       const out = [];
       for (const [k, list] of stored) {
@@ -505,6 +550,10 @@
     defaults: () => defaultSettings,
     sync: () => handlers.sync_trackers(),
     groups,
+    /** Puts a saved title in categories (by name). */
+    categorise(m, ...names) {
+      inCategories.set(key('Mock', m), new Set(categories.filter((c) => names.includes(c.name)).map((c) => c.id)));
+    },
   };
   window.__fake = fake;
   for (const step of opts.setup ?? []) fake[step[0]](...step.slice(1));

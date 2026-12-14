@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CategoryPicker from '../components/CategoryPicker.svelte';
   import { logError, reportError } from '../lib/notices.svelte';
   import { untrack } from 'svelte';
   import { api, errorMessage, imageUrl, type Chapter, type ChapterProgress, type Manga, type MangaState } from '../lib/api';
@@ -188,6 +189,16 @@
           </button>
         </div>
         {#if libraryError}<p class="error">{libraryError}</p>{/if}
+        {#if inLibrary && saved?.entry}
+          <CategoryPicker
+            {source}
+            {manga}
+            assigned={saved.entry.categories ?? []}
+            onchange={(ids) => {
+              if (saved?.entry) saved.entry.categories = ids;
+            }}
+          />
+        {/if}
         {#if details.description}<p class="desc">{plain(details.description)}</p>{/if}
         {#each details.tags as section (section.id)}
           {#if section.tags.length}

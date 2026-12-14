@@ -101,6 +101,21 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX manga_groups_main ON manga_groups (main_source, main_manga);
     ",
+    // 5: categories (sections of the library the user makes).
+    "
+    CREATE TABLE categories (
+        id       INTEGER PRIMARY KEY,
+        name     TEXT NOT NULL,
+        position INTEGER NOT NULL
+    );
+    CREATE TABLE manga_categories (
+        source_id   TEXT NOT NULL,   -- a series' main title
+        manga_id    TEXT NOT NULL,
+        category_id INTEGER NOT NULL,
+        PRIMARY KEY (source_id, manga_id, category_id)
+    );
+    CREATE INDEX manga_categories_category ON manga_categories (category_id);
+    ",
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {

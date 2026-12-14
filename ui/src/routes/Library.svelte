@@ -3,6 +3,7 @@
     api,
     onLibraryChanged,
     onUpdateProgress,
+    type Category,
     type CheckSummary,
     type LibraryEntry,
     type UpdateProgress,
@@ -23,6 +24,62 @@
   };
 
   let entries = $state<LibraryEntry[] | null>(null);
+  let categories = $state<Category[]>([]);
+
+  // Sections: a category tab ('all', a category's id, or 'none' for titles
+  // in no category), and how far along the titles are.
+  type Tab = 'all' | 'none' | number;
+  type Show = 'all' | 'progress' | 'unstarted' | 'done';
+  const SHOWS: Record<Show, string> = {
+    all: 'All',
+    progress: 'In progress',
+    unstarted: 'Not started',
+    done: 'Caught up',
+  };
+  let tab = $state<Tab>(stored('screentone.libraryTab', 'all', (v) => (v === 'all' || v === 'none' ? v : Number(v) || 'all')));
+  let show = $state<Show>(stored('screentone.libraryShow', 'all', (v) => (v in SHOWS ? (v as Show) : 'all')));
+
+  function stored<T>(key: string, fallback: T, parse: (v: string) => T): T {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? fallback : parse(v);
+    } catch {
+      return fallback;
+    }
+  }
+
+  $effect(() => {
+    try {
+      localStorage.setItem('screentone.libraryTab', String(tab));
+      localStorage.setItem('screentone.libraryShow', show);
+    } catch {}
+  });
+
+  /** How far along a title is. */
+  function progressOf(e: LibraryEntry): Exclude<Show, 'all'> {
+    if (e.chapters > 0 && e.unread === 0) return 'done';
+    if (e.unread >= e.chapters && !e.resume?.started) return 'unstarted';
+    return 'progress';
+  }
+
+  const inTab = (e: LibraryEntry, t: Tab) =>
+    t === 'all' ? true : t === 'none' ? !e.categories?.length : !!e.categories?.includes(t);
+
+  let tabs = $derived.by(() => {
+    if (!entries || categories.length === 0) return [];
+    const list = entries;
+    const count = (t: Tab) => list.filter((e) => inTab(e, t)).length;
+    const out: { key: Tab; label: string; count: number }[] = [{ key: 'all', label: 'All', count: list.length }];
+    for (const c of categories) out.push({ key: c.id, label: c.name, count: count(c.id) });
+    const none = count('none');
+    if (none) out.push({ key: 'none', label: 'No category', count: none });
+    return out;
+  });
+
+  // A tab that's gone (its category deleted) falls back to All.
+  $effect(() => {
+    if (entries && tab !== 'all' && !tabs.some((t) => t.key === tab)) tab = 'all';
+  });
 
   let history = $state<LibraryEntry[]>([]);
   let error = $state<unknown>(null);
@@ -36,7 +93,8 @@
       (entries ?? [])
         .filter((e) => e.check_error)
         .map((e) => ({ source_id: e.source_id, manga_id: e.manga_id, title: e.title ?? '', error: e.check_error! })),
-  );  let filter = $state('');
+  );
+  let filter = $state('');
   let sort = $state<Sort>(loadSort());
 
   function loadSort(): Sort {
@@ -56,7 +114,12 @@
   async function load() {
     error = null;
     try {
-      [entries, history, status] = await Promise.all([api.library(), api.history(12), api.updateStatus()]);
+      [entries, history, status, categories] = await Promise.all([
+        api.library(),
+        api.history(12),
+        api.updateStatus(),
+        api.categories(),
+      ]);
       if (!status.running) progress = null;
     } catch (e) {
       error = e;
@@ -93,7 +156,12 @@
   let shown = $derived.by(() => {
     if (!entries) return [];
     const q = filter.trim().toLowerCase();
-    const list = q ? entries.filter((e) => name(e).toLowerCase().includes(q)) : [...entries];
+    const list = entries.filter(
+      (e) =>
+        (!q || name(e).toLowerCase().includes(q)) &&
+        (tabs.length === 0 || inTab(e, tab)) &&
+        (show === 'all' || progressOf(e) === show),
+    );
     const by = (f: (e: LibraryEntry) => number) => list.sort((a, b) => f(b) - f(a));
     if (sort === 'title') list.sort((a, b) => name(a).localeCompare(name(b)));
     else if (sort === 'read') by((e) => e.last_read_at ?? 0);
@@ -178,13 +246,32 @@
           </select>
         {/if}
       </div>
+      {#if tabs.length}
+        <div class="tabs" role="tablist" aria-label="Categories">
+          {#each tabs as t (t.key)}
+            <button class="chip" role="tab" aria-selected={tab === t.key} class:active={tab === t.key} onclick={() => (tab = t.key)}>
+              {t.label} <span class="count">{t.count}</span>
+            </button>
+          {/each}
+          <a class="btn small ghost edit" href={href(['settings'])}>Edit</a>
+        </div>
+      {/if}
+      {#if entries.length}
+        <div class="shows" role="group" aria-label="Show">
+          {#each Object.entries(SHOWS) as [key, label] (key)}
+            <button class="chip small" class:active={show === key} aria-pressed={show === key} onclick={() => (show = key as Show)}>{label}</button>
+          {/each}
+        </div>
+      {/if}
       {#if entries.length === 0}
         <div class="empty">
           <p class="muted">Nothing saved yet. Open a title and press <strong>Add to library</strong> to keep it here and get its new chapters.</p>
           <a class="btn primary" href={href(['browse'])}>Browse sources</a>
         </div>
       {:else if shown.length === 0}
-        <p class="muted">Nothing matches “{filter}”.</p>
+        <p class="muted">
+          {#if filter.trim()}Nothing matches “{filter}”.{:else if show !== 'all'}No titles here are {SHOWS[show].toLowerCase()}.{:else}No titles in this category yet. Add them from a title's page.{/if}
+        </p>
       {:else}
         <div class="grid">
           {#each shown as e (e.source_id + '/' + e.manga_id)}
@@ -243,6 +330,43 @@
   }
   .toolbar input {
     width: 200px;
+  }
+  .tabs,
+  .shows {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .shows {
+    margin-bottom: 14px;
+  }
+  .chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 999px;
+    padding: 5px 12px;
+    cursor: pointer;
+  }
+  .chip.small {
+    padding: 3px 10px;
+    font-size: 0.85rem;
+  }
+  .chip:hover {
+    background: var(--surface-2);
+  }
+  .chip.active {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .chip .count {
+    color: var(--muted);
+    font-size: 0.85em;
+    margin-left: 2px;
+  }
+  .tabs .edit {
+    margin-left: 4px;
   }
   .empty {
     max-width: 480px;

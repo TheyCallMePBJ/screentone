@@ -236,6 +236,11 @@ Images are where performance is won or lost:
   settings (chapter order, reader mode/direction/fit/…; a title stores only
   what was changed for it and otherwise follows the defaults, which the
   Settings page edits).
+- **Categories:** sections of the library the user makes
+  (`categories`, `manga_categories`); a series can be in several, and like
+  tracker links they belong to its main title. The library shows them as
+  tabs, with filters for how far along each title is (in progress, not
+  started, caught up).
 - **One series, several sources:** a library entry is a main title;
   other sources' copies of the series can be attached (`manga_groups`).
   Read state is shared by chapter number (only numbers unique in a title's
@@ -449,6 +454,8 @@ one; they'd have to be reinstalled by hand.
       chapter number
 - [x] Touch: swipe and tap to turn pages, pinch and double-tap zoom in both
       reader modes, finger-sized controls on touchscreens
+- [x] Library categories (tabs) and in-progress / not started / caught-up
+      filters
 
 ### Milestone 3: hardening
 - [ ] Cloudflare flow tested on both platforms, plus the hidden-webview

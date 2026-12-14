@@ -770,6 +770,93 @@ await scenario('app updates', async () => {
   await dev.close();
 });
 
+await scenario('library categories', async () => {
+  // m1 in Reading, m2 in Later, m3 in none; m1 started, m3 all read.
+  const page = await open('', {
+    categories: ['Reading', 'Later'],
+    setup: [
+      ['save', 'm1'],
+      ['save', 'm2'],
+      ['save', 'm3'],
+      ['categorise', 'm1', 'Reading'],
+      ['categorise', 'm2', 'Later'],
+      ['progress', 'm1', 'c1', 29, 30],
+      ...['c1', 'c2', 'c3', 'c4', 'c5'].map((c) => ['progress', 'm3', c, 0, 1]),
+    ],
+  });
+  const titles = async () => (await text(page, '.grid .cover .title, .grid a.cover')).map((t) => t.trim());
+  const shownIds = () => page.$$eval('.grid a.cover', (as) => as.map((a) => decodeURIComponent(a.getAttribute('href')).split('/').pop()).sort().join());
+  await until(async () => (await text(page, '.tabs .chip')).length);
+  check('a tab per category, plus All and No category', (await text(page, '.tabs .chip')).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') === 'All 3|Reading 1|Later 1|No category 1', (await text(page, '.tabs .chip')).join('|'));
+  await clickText(page, '.tabs .chip', 'Reading');
+  await until(async () => (await shownIds()) === 'm1');
+  check('a category tab shows its titles', (await shownIds()) === 'm1');
+  await clickText(page, '.tabs .chip', 'No category');
+  await until(async () => (await shownIds()) === 'm3');
+  check('No category shows the rest', (await shownIds()) === 'm3');
+  await clickText(page, '.tabs .chip', 'All');
+  await until(async () => (await shownIds()) === 'm1,m2,m3');
+
+  // How far along: m1 started, m2 not, m3 all read.
+  await clickText(page, '.shows .chip', 'In progress');
+  await until(async () => (await shownIds()) === 'm1');
+  check('In progress', (await shownIds()) === 'm1', await shownIds());
+  await clickText(page, '.shows .chip', 'Not started');
+  await until(async () => (await shownIds()) === 'm2');
+  check('Not started', (await shownIds()) === 'm2', await shownIds());
+  await clickText(page, '.shows .chip', 'Caught up');
+  await until(async () => (await shownIds()) === 'm3');
+  check('Caught up', (await shownIds()) === 'm3', await shownIds());
+  await page.reload();
+  await until(async () => (await text(page, '.shows .chip.active')).length);
+  check('the choice is remembered', (await text(page, '.shows .chip.active'))[0] === 'Caught up');
+  await clickText(page, '.shows .chip', 'All');
+  await until(async () => (await shownIds()) === 'm1,m2,m3');
+  await shot(page, 'categories');
+
+  // Put a title in categories from its page, making one on the way.
+  await page.evaluate(() => (location.hash = '#/manga/Mock/m3'));
+  await until(async () => (await text(page, '.categories')).length);
+  check('the title page says it has none', (await text(page, '.categories .muted'))[0] === 'Not in a category');
+  await clickText(page, '.categories .btn', 'Add to a category');
+  await until(async () => (await page.$$('dialog .choices input')).length === 2);
+  await page.click('dialog .choices li:nth-child(2) input');
+  await until(async () => (await text(page, '.categories .muted'))[0] === 'In Later');
+  await page.type('dialog .new input', 'Favourites');
+  await page.click('dialog .new button');
+  await until(async () => (await text(page, '.categories .muted'))[0] === 'In Later · Favourites');
+  check('picking and making categories from the title page', (await text(page, '.categories .muted'))[0] === 'In Later · Favourites');
+  await page.type('dialog .new input', 'later');
+  await page.click('dialog .new button');
+  await until(async () => (await text(page, 'dialog .error')).length);
+  check('names are unique', (await text(page, 'dialog .error'))[0].includes('already a category'));
+  await page.keyboard.press('Escape');
+
+  // Manage them in Settings: rename, reorder, delete (asks first).
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await until(async () => (await page.$$('[data-section="categories"] .category')).length === 3);
+  const names = () => page.$$eval('[data-section="categories"] .category input', (i) => i.map((x) => x.value).join());
+  check('Settings lists them in order', (await names()) === 'Reading,Later,Favourites', await names());
+  const first = await page.$('[data-section="categories"] .category input');
+  await first.click({ clickCount: 3 });
+  await first.type('Reading now');
+  await page.keyboard.press('Enter');
+  await until(async () => (await names()).startsWith('Reading now'));
+  await page.click('[data-section="categories"] .category:nth-child(3) button[aria-label^="Move"][aria-label$="up"]');
+  await until(async () => (await names()) === 'Reading now,Favourites,Later');
+  check('rename and reorder', (await names()) === 'Reading now,Favourites,Later', await names());
+  await clickText(page, '[data-section="categories"] .category:nth-child(3) .btn', 'Delete');
+  check('delete asks first', (await names()).split(',').length === 3);
+  await clickText(page, '[data-section="categories"] .category:nth-child(3) .btn', 'Delete it?');
+  await until(async () => (await names()) === 'Reading now,Favourites');
+  check('delete removes it', (await names()) === 'Reading now,Favourites');
+
+  await page.evaluate(() => (location.hash = '#/'));
+  await until(async () => (await text(page, '.tabs .chip')).length);
+  check('the library follows', (await text(page, '.tabs .chip')).map((t) => t.replace(/\s+\d+$/, '').trim()).join('|') === 'All|Reading now|Favourites|No category', (await text(page, '.tabs .chip')).join('|'));
+  await page.close();
+});
+
 // ---- reading (Milestone 1) ------------------------------------------------------------------
 
 await scenario('strip reader', async () => {

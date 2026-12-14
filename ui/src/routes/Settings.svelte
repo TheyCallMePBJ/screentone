@@ -1,6 +1,7 @@
 <script lang="ts">
   // App settings: what titles start with in the reader and chapter list,
   // and storage.
+  import CategoryManager from '../components/CategoryManager.svelte';
   import { api, errorMessage, type AppInfo } from '../lib/api';
   import { appUpdate, autoCheck, checkForAppUpdate, installAppUpdate, setAutoCheck } from '../lib/appupdate.svelte';
 
@@ -144,6 +145,12 @@
       </div>
     </section>
   {/if}
+
+  <section data-section="categories">
+    <h2>Library categories</h2>
+    <p class="muted small">Sections for the library, shown as tabs there. Put a title in them from its page.</p>
+    <CategoryManager />
+  </section>
 
   <section>
     <h2>Storage</h2>

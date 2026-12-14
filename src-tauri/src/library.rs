@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use screentone_core::{
-    library::{ChapterProgress, LibraryEntry, UpdateEntry},
+    library::{Category, ChapterProgress, LibraryEntry, UpdateEntry},
     source::{Source, reading_order},
 };
 use serde::Serialize;
@@ -275,4 +275,66 @@ pub async fn default_manga_settings(
         .library
         .meta(DEFAULT_SETTINGS)?
         .and_then(|s| serde_json::from_str(&s).ok()))
+}
+
+// ---- categories --------------------------------------------------------------
+
+#[tauri::command]
+pub async fn categories(state: AppStateRef<'_>) -> AppResult<Vec<Category>> {
+    Ok(state.library.categories()?)
+}
+
+#[tauri::command]
+pub async fn add_category(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    name: String,
+) -> AppResult<Category> {
+    let c = state.library.add_category(&name)?;
+    notify_changed(&app);
+    Ok(c)
+}
+
+#[tauri::command]
+pub async fn rename_category(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    id: i64,
+    name: String,
+) -> AppResult<()> {
+    state.library.rename_category(id, &name)?;
+    notify_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_category(app: AppHandle, state: AppStateRef<'_>, id: i64) -> AppResult<()> {
+    state.library.remove_category(id)?;
+    notify_changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn order_categories(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    ids: Vec<i64>,
+) -> AppResult<()> {
+    state.library.order_categories(&ids)?;
+    notify_changed(&app);
+    Ok(())
+}
+
+/// Puts a series in exactly these categories; returns the ones it's in.
+#[tauri::command]
+pub async fn set_manga_categories(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    source: String,
+    manga: String,
+    ids: Vec<i64>,
+) -> AppResult<Vec<i64>> {
+    let set = state.library.set_manga_categories(&source, &manga, &ids)?;
+    notify_changed(&app);
+    Ok(set)
 }

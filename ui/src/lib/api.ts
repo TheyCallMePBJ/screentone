@@ -161,6 +161,11 @@ export interface Resume {
   started: boolean;
 }
 
+export interface Category {
+  id: number;
+  name: string;
+}
+
 export interface AppUpdate {
   version: string;
   notes: string | null;
@@ -198,6 +203,8 @@ export interface LibraryEntry {
   sources: SourceRef[];
   /** Which of `sources` the counts and `resume` are for (read from last). */
   reading: SourceRef;
+  /** The categories the series is in (ids, in category order). */
+  categories: number[];
 }
 
 export interface SourceRef {
@@ -373,6 +380,14 @@ export const api = {
   /** Puts a failure the UI noticed in the app's log file. */
   logUiError: (message: string) => invoke<void>('log_ui_error', { message }),
   checkAppUpdate: () => invoke<AppUpdate | null>('check_app_update'),
+  categories: () => invoke<Category[]>('categories'),
+  addCategory: (name: string) => invoke<Category>('add_category', { name }),
+  renameCategory: (id: number, name: string) => invoke<void>('rename_category', { id, name }),
+  removeCategory: (id: number) => invoke<void>('remove_category', { id }),
+  orderCategories: (ids: number[]) => invoke<void>('order_categories', { ids }),
+  /** Puts a series in exactly these categories; resolves to the ones it's in. */
+  setMangaCategories: (source: string, manga: string, ids: number[]) =>
+    invoke<number[]>('set_manga_categories', { source, manga, ids }),
   /** Installs the update and restarts; resolves only if it failed to. */
   installAppUpdate: () => invoke<void>('install_app_update'),
 

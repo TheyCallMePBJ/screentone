@@ -5,6 +5,7 @@
 //! One SQLite database. Every method is a few quick queries, so callers on
 //! async tasks call them directly.
 
+mod categories;
 mod groups;
 mod schema;
 mod secret;
@@ -19,6 +20,7 @@ use std::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+pub use categories::Category;
 pub use groups::SourceRef;
 pub use secret::{KeyLocation, KeySource};
 pub use tracking::TrackerLink;
@@ -83,6 +85,8 @@ pub struct LibraryEntry {
     /// Which of `sources` the counts and `resume` are for: the one read
     /// from last.
     pub reading: SourceRef,
+    /// The categories the series is in (ids, in category order).
+    pub categories: Vec<i64>,
 }
 
 /// A chapter an update check found.
@@ -272,6 +276,7 @@ impl Library {
         }
         e.sources = groups::members(&db, source, manga)?;
         e.reading = groups::reading_member(&db, &e.sources)?;
+        e.categories = categories::of(&db, source, manga)?;
         Ok(Some(e))
     }
 
@@ -281,6 +286,7 @@ impl Library {
         let mut entries = query_entries(&db, "m.in_library = 1", [])?;
         for e in &mut entries {
             group_up(&db, e)?;
+            e.categories = categories::of(&db, &e.source_id, &e.manga_id)?;
         }
         Ok(entries)
     }
@@ -596,6 +602,7 @@ fn query_entries(
             resume: None,
             sources: Vec::new(),
             reading: SourceRef::new("", ""),
+            categories: Vec::new(),
         })
     })?;
     let mut entries: Vec<LibraryEntry> = rows.collect::<rusqlite::Result<_>>()?;
