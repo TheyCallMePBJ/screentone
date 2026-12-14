@@ -69,6 +69,8 @@ const browser = await puppeteer.launch({ executablePath: findChrome(), headless:
 async function open(route, options = {}) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 860 });
+  // SLOW_ALL=n: every page on an n-times slower CPU (as on slow CI machines).
+  if (process.env.SLOW_ALL) await page.emulateCPUThrottling(+process.env.SLOW_ALL);
   // `expectedErrors`: page errors a test causes on purpose (matched by message).
   page.on('pageerror', (e) => {
     if (!(options.expectedErrors ?? []).some((m) => e.message.includes(m))) check(`no page errors (${route})`, false, e.message);
@@ -672,10 +674,13 @@ await scenario('errors are shown and logged', async () => {
     expectedErrors: ['boom'],
   });
   await until(async () => (await page.$$('.spread img.page-img')).length);
+  // Let the save from opening the chapter land first; only later ones fail.
+  await sleep(1200);
   await page.evaluate(() => window.__fake.fail('save_progress', { kind: 'other', message: 'library database: disk is full' }));
   for (let i = 0; i < 2; i++) {
+    const before = (await calls(page, 'save_progress')).length;
     await page.keyboard.press('ArrowRight');
-    await until(async () => (await calls(page, 'save_progress')).length > i);
+    await until(async () => (await calls(page, 'save_progress')).length > before);
   }
   await until(async () => (await text(page, '.toast strong')).length);
   await until(async () => /×[2-9]/.test((await text(page, '.toast strong'))[0] ?? ''));
