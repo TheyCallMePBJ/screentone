@@ -361,6 +361,8 @@ export const api = {
   openFolder: (which: 'data' | 'logs') => invoke<void>('open_folder', { which }),
   /** Opens a page of the project's site in the browser (nothing else). */
   openLink: (url: string) => invoke<void>('open_link', { url }),
+  /** Puts a failure the UI noticed in the app's log file. */
+  logUiError: (message: string) => invoke<void>('log_ui_error', { message }),
 
   library: () => invoke<LibraryEntry[]>('library'),
   history: (limit: number) => invoke<LibraryEntry[]>('history', { limit }),

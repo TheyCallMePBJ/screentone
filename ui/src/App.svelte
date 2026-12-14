@@ -13,6 +13,7 @@
   import Updates from './routes/Updates.svelte';
   import Reader from './routes/reader/Reader.svelte';
   import Settings from './routes/Settings.svelte';
+  import Toasts from './components/Toasts.svelte';
 
   let p = $derived(route.path);
   let reading = $derived(p[0] === 'read' && p.length === 4);
@@ -159,6 +160,8 @@
     </main>
   </div>
 {/if}
+
+<Toasts />
 
 <style>
   .shell {

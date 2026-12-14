@@ -427,7 +427,9 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
 - [ ] Cloudflare flow tested on both platforms, plus the hidden-webview
       fallback if the spike showed it's needed
 - [ ] Downloads (safe file names, resume)
-- [ ] Per-call timeouts and context memory limits; error reporting in the UI
+- [x] Per-call timeouts and context memory limits; error reporting in the UI
+      (failures by kind, background failures shown in a corner message, all
+      of them in the log file)
 - [ ] Bytecode caching for the ~700 KB bundles
 
 ### Milestone 4: first release (0.1.0, marked pre-release)
@@ -435,7 +437,7 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
 - [x] About section (version, data and log folders, bug report link) and a
       log file (`logs/screentone.log` in the data folder, plus the previous
       run's)
-- [ ] Per-call timeouts and error reporting in the UI (from Milestone 3)
+- [x] Per-call timeouts and error reporting in the UI (from Milestone 3)
 - [ ] Release builds via `tauri-action` on `v*` tags, into a draft GitHub
       release: AppImage, deb, rpm, NSIS and MSI
 - [ ] In-app updates (Tauri updater, signed with the project's key)

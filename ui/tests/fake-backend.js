@@ -462,6 +462,8 @@
     async invoke(cmd, args) {
       const plain = JSON.parse(JSON.stringify(args ?? {}));
       if (!cmd.startsWith('plugin:')) window.__calls.push({ cmd, args: plain });
+      const failure = fake.failures.get(cmd);
+      if (failure) throw failure;
       const h = handlers[cmd];
       if (!h) throw { kind: 'other', message: `fake backend: no handler for ${cmd}` };
       return h(plain);
@@ -474,6 +476,15 @@
   const fake = {
     chapterCount,
     failing: new Set(),
+    /** Commands that fail, with the error they throw. */
+    failures: new Map(),
+    fail(cmd, error = { kind: 'other', message: 'it broke' }) {
+      fake.failures.set(cmd, error);
+    },
+    /** As if the background update check failed for a title. */
+    checkError(m, message) {
+      manga.get(key('Mock', m)).check_error = message;
+    },
     /** Saves a title with its chapters, as if added from its page. */
     save(m, { title = `Manga ${m}`, chapters } = {}) {
       handlers.set_in_library({ source: 'Mock', manga: m, inLibrary: true, title, cover: `https://cdn.test/cover/${m}.png?w=300&h=450` });

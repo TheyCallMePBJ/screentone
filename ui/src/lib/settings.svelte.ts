@@ -1,6 +1,7 @@
 // Per-title settings (chapter order, reader mode, …), stored in the library.
 // A title keeps only what was changed for it; everything else follows the
 // defaults, which the reader's "Use for all titles" sets.
+import { reportError } from './notices.svelte';
 import { api } from './api';
 
 export type ChapterOrder = 'newest' | 'oldest';
@@ -107,7 +108,7 @@ export class TitleSettings {
                 localStorage.removeItem(LEGACY_KEY);
               } catch {}
             },
-            (e) => console.warn('saving default settings failed', e),
+            (e) => reportError("Couldn't save the reader settings", e),
           );
         }
         shared.defaults = defaults;
@@ -116,7 +117,7 @@ export class TitleSettings {
       // Anything changed while loading wins.
       this.overrides = { ...clean(r.settings), ...this.overrides };
     } catch (e) {
-      console.warn('loading title settings failed', e);
+      reportError("Couldn't load this title's settings", e);
     } finally {
       this.loaded = true;
     }
@@ -126,7 +127,7 @@ export class TitleSettings {
     this.changedAt = Date.now();
     api
       .setMangaSettings(this.source, this.manga, $state.snapshot(this.overrides))
-      .catch((e) => console.warn('saving title settings failed', e));
+      .catch((e) => reportError("Couldn't save this title's settings", e));
   }
 
   set<K extends keyof Settings>(key: K, value: Settings[K]) {
@@ -155,7 +156,7 @@ export class TitleSettings {
     const defaults = { ...shared.defaults };
     for (const k of READER_KEYS) (defaults as Record<string, unknown>)[k] = this.values[k];
     shared.defaults = defaults;
-    api.setDefaultMangaSettings($state.snapshot(defaults)).catch((e) => console.warn('saving default settings failed', e));
+    api.setDefaultMangaSettings($state.snapshot(defaults)).catch((e) => reportError("Couldn't save the reader settings", e));
     this.resetReader();
   }
 }
@@ -185,7 +186,7 @@ export function defaults(): { values: Settings; loaded: boolean } {
         shared.defaultsReady = true;
       },
       (e) => {
-        console.warn('loading default settings failed', e);
+        reportError("Couldn't load the reader settings", e);
         shared.defaultsReady = true;
       },
     );
@@ -203,5 +204,5 @@ export function defaults(): { values: Settings; loaded: boolean } {
 /** Changes a default (titles that changed that setting keep theirs). */
 export function setDefault<K extends keyof Settings>(key: K, value: Settings[K]) {
   shared.defaults = { ...shared.defaults, [key]: value };
-  api.setDefaultMangaSettings($state.snapshot(shared.defaults)).catch((e) => console.warn('saving default settings failed', e));
+  api.setDefaultMangaSettings($state.snapshot(shared.defaults)).catch((e) => reportError("Couldn't save the default settings", e));
 }

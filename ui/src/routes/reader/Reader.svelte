@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { reportError } from '../../lib/notices.svelte';
   import { untrack } from 'svelte';
   import { api, type Chapter } from '../../lib/api';
   import { chapterLabel, chaptersFor } from '../../lib/chapters';
@@ -71,7 +72,7 @@
     if (!pending) return;
     const p = pending;
     pending = null;
-    api.saveProgress(source, manga, p.chapter, p.page, p.pages).catch((e) => console.warn('saving progress failed', e));
+    api.saveProgress(source, manga, p.chapter, p.page, p.pages).catch((e) => reportError("Couldn't save your reading progress", e));
   }
 
   function onpage(i: number) {

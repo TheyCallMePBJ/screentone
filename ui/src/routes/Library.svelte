@@ -23,12 +23,20 @@
   };
 
   let entries = $state<LibraryEntry[] | null>(null);
+
   let history = $state<LibraryEntry[]>([]);
   let error = $state<unknown>(null);
   let status = $state<UpdateStatus | null>(null);
   let progress = $state<UpdateProgress | null>(null);
   let summary = $state<CheckSummary | null>(null);
-  let filter = $state('');
+  /** Titles whose last update check failed: from the check just run here,
+   *  or (background checks) from the library itself. */
+  let failures = $derived(
+    summary?.failures ??
+      (entries ?? [])
+        .filter((e) => e.check_error)
+        .map((e) => ({ source_id: e.source_id, manga_id: e.manga_id, title: e.title ?? '', error: e.check_error! })),
+  );  let filter = $state('');
   let sort = $state<Sort>(loadSort());
 
   function loadSort(): Sort {
@@ -127,11 +135,11 @@
     </div>
   </div>
 
-  {#if summary?.failures.length}
+  {#if failures.length}
     <details class="failures">
-      <summary>{summary.failures.length} title{summary.failures.length === 1 ? '' : 's'} couldn't be checked</summary>
+      <summary>{failures.length} title{failures.length === 1 ? '' : 's'} couldn't be checked</summary>
       <ul>
-        {#each summary.failures as f (f.source_id + '/' + f.manga_id)}
+        {#each failures as f (f.source_id + '/' + f.manga_id)}
           <li><a href={href(['manga', f.source_id, f.manga_id])}>{f.title || f.manga_id}</a> <span class="muted">({f.source_id}): {f.error}</span></li>
         {/each}
       </ul>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { logError, reportError } from '../lib/notices.svelte';
   import { untrack } from 'svelte';
   import { api, errorMessage, imageUrl, type Chapter, type ChapterProgress, type Manga, type MangaState } from '../lib/api';
   import { chapterLabel, chaptersFor, resumeLabel } from '../lib/chapters';
@@ -16,6 +17,8 @@
   /** Reading order; shown in the title's chosen order. */
   let chapters = $state<Chapter[] | null>(null);
   let chaptersError = $state<unknown>(null);
+  /** A refresh that failed while a (stored) list is shown: the list stays. */
+  let refreshError = $state<unknown>(null);
   let settings = $derived(titleSettings(source, manga));
   let newestFirst = $derived(settings.values.chapterOrder === 'newest');
   let coverFailed = $state(false);
@@ -32,7 +35,7 @@
     try {
       saved = await api.mangaState(source, manga);
     } catch (e) {
-      console.error('library state', e);
+      logError('loading library state', e);
     }
   }
 
@@ -47,10 +50,12 @@
 
   async function loadChapters(refresh = false) {
     chaptersError = null;
+    refreshError = null;
     try {
       chapters = await chaptersFor(source, manga, refresh);
     } catch (e) {
-      chaptersError = e;
+      if (refresh && chapters?.length) refreshError = e;
+      else chaptersError = e;
     }
   }
 
@@ -62,7 +67,7 @@
         chapters = await chaptersFor(source, manga, true);
         await loadSaved();
       } catch (e) {
-        console.warn('refreshing chapters failed', e);
+        refreshError = e;
       }
     }
   }
@@ -92,7 +97,11 @@
   }
 
   async function setRead(ids: string[], read: boolean) {
-    await api.setRead(source, manga, ids, read);
+    try {
+      await api.setRead(source, manga, ids, read);
+    } catch (e) {
+      reportError(read ? "Couldn't mark chapters read" : "Couldn't mark chapters unread", e);
+    }
     await loadSaved();
   }
 
@@ -207,6 +216,14 @@
         <button class="btn small ghost" onclick={() => loadChapters(true).then(loadSaved)}>Refresh</button>
       {/if}
     </div>
+    {#if refreshError && !chaptersError}
+      <p class="refresh-failed small">
+        Couldn't refresh the chapter list ({errorMessage(refreshError)}); showing the saved one.
+        <button class="btn small ghost" onclick={() => loadChapters(true).then(loadSaved)}>Try again</button>
+      </p>
+    {:else if saved?.entry?.check_error && !chaptersError}
+      <p class="refresh-failed small">The last update check failed: {saved.entry.check_error}</p>
+    {/if}
     {#if chaptersError}
       <ErrorNotice error={chaptersError} {source} onretry={() => loadChapters(true)} />
     {:else if !chapters || !settings.loaded}
@@ -315,6 +332,12 @@
   .chapters {
     margin-top: 32px;
     max-width: 1100px;
+  }
+  .refresh-failed {
+    margin: 0 0 10px;
+    color: var(--muted);
+    border-left: 3px solid var(--danger);
+    padding-left: 10px;
   }
   .chapters-head {
     display: flex;

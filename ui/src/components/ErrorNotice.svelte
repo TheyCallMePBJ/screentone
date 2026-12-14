@@ -16,6 +16,16 @@
   } = $props();
 
   let isCloudflare = $derived(cloudflare || (isAppError(error) && error.kind === 'cloudflare'));
+
+  // What went wrong, by kind (see src-tauri error.rs), and what might help.
+  const KINDS: Record<string, [string, string | null]> = {
+    network: ["Couldn't reach the site.", 'Check your connection; the site may also be down for now.'],
+    timeout: ['The site took too long to answer.', 'It may be busy or down for now. Trying again often works.'],
+    extension: ['The source ran into an error.', 'The site may have changed; an update to the source may fix it (Sources → Update).'],
+    limit: ['The source stopped responding.', 'It ran out of memory or ran too long, and was stopped.'],
+    unsupported: ["The source can't do that.", null],
+  };
+  let kind = $derived(isAppError(error) ? KINDS[error.kind] : undefined);
   let solving = $state(false);
   let solveError = $state<string | null>(null);
 
@@ -46,7 +56,8 @@
     </div>
     {#if solveError}<p class="detail">{solveError}</p>{/if}
   {:else}
-    <strong>Something went wrong.</strong>
+    <strong>{kind?.[0] ?? 'Something went wrong.'}</strong>
+    {#if kind?.[1]}<p>{kind[1]}</p>{/if}
     <p class="detail">{errorMessage(error)}</p>
     {#if onretry}
       <div class="actions"><button class="btn" onclick={onretry}>Try again</button></div>

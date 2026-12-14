@@ -69,7 +69,10 @@ const browser = await puppeteer.launch({ executablePath: findChrome(), headless:
 async function open(route, options = {}) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 860 });
-  page.on('pageerror', (e) => check(`no page errors (${route})`, false, e.message));
+  // `expectedErrors`: page errors a test causes on purpose (matched by message).
+  page.on('pageerror', (e) => {
+    if (!(options.expectedErrors ?? []).some((m) => e.message.includes(m))) check(`no page errors (${route})`, false, e.message);
+  });
   page.on('console', (m) => {
     if (m.type() === 'error' && !/502|Failed to load resource/.test(m.text())) console.log('   console:', m.text());
     // Svelte's runtime warnings point at real bugs (stale state and the like).
@@ -660,6 +663,66 @@ await scenario('touch', async () => {
   check('manga page buttons stay inside their column', fits);
   await shot(m, 'touch-chapters');
   await m.close();
+});
+
+await scenario('errors are shown and logged', async () => {
+  // A save that fails in the background shows once, counting repeats.
+  const page = await open('read/Mock/m1/c1', {
+    prefs: { mode: 'paged', direction: 'ltr', spread: 'single', fit: 'height', stripWidth: 900, stripGap: 0 },
+    expectedErrors: ['boom'],
+  });
+  await until(async () => (await page.$$('.spread img.page-img')).length);
+  await page.evaluate(() => window.__fake.fail('save_progress', { kind: 'other', message: 'library database: disk is full' }));
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press('ArrowRight');
+    await until(async () => (await calls(page, 'save_progress')).length > i);
+  }
+  await until(async () => (await text(page, '.toast strong')).length);
+  await until(async () => /×[2-9]/.test((await text(page, '.toast strong'))[0] ?? ''));
+  const toasts = await text(page, '.toast');
+  check('a failed progress save is shown', toasts[0]?.includes("Couldn't save your reading progress") && toasts[0].includes('disk is full'), toasts.join(' | '));
+  check('repeats count up instead of stacking', toasts.length === 1 && /×[2-9]/.test(toasts[0]), toasts.join(' | '));
+  check('the failure goes in the log', (await calls(page, 'log_ui_error')).some((c) => c.message.includes('disk is full')));
+  await shot(page, 'toast');
+  await page.click('.toast button');
+  await until(async () => !(await page.$('.toast')));
+  check('a message can be dismissed', !(await page.$('.toast')));
+
+  // Promise failures nothing handled are shown too.
+  await page.evaluate(() => setTimeout(() => Promise.reject(new Error('boom'))));
+  await until(async () => (await text(page, '.toast')).some((t) => t.includes('boom')));
+  check('unhandled failures are shown', true);
+  await page.close();
+
+  // Error boxes say what kind of failure it was.
+  const s = await open('search/Mock?q=hero');
+  await s.evaluate(() => window.__fake.fail('search', { kind: 'network', message: 'request to https://mock.test/search failed: dns error' }));
+  await s.evaluate(() => (location.hash = '#/search/Mock?q=villain'));
+  await until(async () => (await text(s, '.notice strong')).length);
+  check('network failures say the site couldn\'t be reached', (await text(s, '.notice strong'))[0] === "Couldn't reach the site.", (await text(s, '.notice strong'))[0]);
+  await s.evaluate(() => window.__fake.fail('search', { kind: 'timeout', message: 'Mock.search timed out after 90s' }));
+  await clickText(s, '.notice .btn', 'Try again');
+  await until(async () => (await text(s, '.notice strong'))[0] === 'The site took too long to answer.');
+  check('timeouts say so', (await text(s, '.notice strong'))[0] === 'The site took too long to answer.');
+  await s.close();
+
+  // Failed background checks show in the library and on the title.
+  const lib = await open('', { setup: [['save', 'm1'], ['save', 'm2'], ['checkError', 'm2', 'Mock.chapters timed out after 90s']] });
+  await until(async () => (await text(lib, '.failures summary')).length);
+  check('the library lists titles whose check failed', (await text(lib, '.failures summary'))[0] === "1 title couldn't be checked");
+  await lib.evaluate(() => (location.hash = '#/manga/Mock/m2'));
+  await until(async () => (await text(lib, '.chapters li')).length);
+  await until(async () => (await text(lib, '.refresh-failed')).length);
+  check('the title shows its failed check', (await text(lib, '.refresh-failed'))[0]?.includes('timed out'));
+
+  // A refresh that fails keeps the stored list.
+  await lib.evaluate(() => window.__fake.fail('chapters', { kind: 'network', message: 'request to https://mock.test failed: offline' }));
+  const count = (await text(lib, '.chapters li')).length;
+  await clickText(lib, '.chapters-head .btn', 'Refresh');
+  await until(async () => (await text(lib, '.refresh-failed'))[0]?.includes('offline'));
+  check('a failed refresh keeps the saved chapters', (await text(lib, '.chapters li')).length === count && count > 0);
+  check('…and says the refresh failed', (await text(lib, '.refresh-failed'))[0].startsWith("Couldn't refresh the chapter list"));
+  await lib.close();
 });
 
 // ---- reading (Milestone 1) ------------------------------------------------------------------

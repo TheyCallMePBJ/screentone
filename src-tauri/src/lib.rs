@@ -92,6 +92,7 @@ pub fn run() {
             about::app_info,
             about::open_folder,
             about::open_link,
+            about::log_ui_error,
             library::library,
             library::history,
             library::manga_state,

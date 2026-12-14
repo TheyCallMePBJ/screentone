@@ -93,6 +93,13 @@ pub fn app_info(app: tauri::AppHandle, paths: State<'_, Paths>) -> AppInfo {
     }
 }
 
+/// Writes a failure the UI noticed (a save that didn't go through, an
+/// unexpected script error) into the log.
+#[tauri::command]
+pub fn log_ui_error(message: String) {
+    tracing::warn!(target: "ui", "{}", message.chars().take(2000).collect::<String>());
+}
+
 /// Opens one of the app's folders (`data` or `logs`) in the file manager.
 #[tauri::command]
 pub fn open_folder(which: String, paths: State<'_, Paths>) -> AppResult<()> {
