@@ -1078,6 +1078,43 @@ await scenario('sorting by latest update', async () => {
   await page.close();
 });
 
+await scenario('unread first', async () => {
+  // Sorted by title: Alpha (caught up), Beta, Gamma.
+  const setup = [
+    ['save', 'm1', { title: 'Alpha' }],
+    ['save', 'm2', { title: 'Beta' }],
+    ['save', 'm3', { title: 'Gamma' }],
+    ...['c1', 'c2', 'c3', 'c4', 'c5'].map((c) => ['progress', 'm1', c, 29, 30]),
+  ];
+  const page = await open('', { setup });
+  const order = async () => (await text(page, '.grid .cover .title')).join();
+  await until(async () => (await text(page, '.grid .cover .title')).length === 3);
+  await page.select('.toolbar select', 'title');
+  await until(async () => (await order()) === 'Alpha,Beta,Gamma');
+  check('off: just the sort', (await order()) === 'Alpha,Beta,Gamma', await order());
+
+  const settings = await open('settings', { setup });
+  const box = '[data-setting="unreadFirst"] input';
+  await until(async () => (await settings.$(box)) !== null);
+  check('Settings has it, off at first', !(await settings.$eval(box, (i) => i.checked)));
+  await settings.click(box);
+  await settings.reload();
+  await until(async () => (await settings.$(box)) !== null);
+  check('the setting is remembered', await settings.$eval(box, (i) => i.checked));
+  await settings.$eval('[data-section="library"]', (el) => el.scrollIntoView());
+  await shot(settings, 'settings-library');
+
+  await page.reload();
+  await until(async () => (await text(page, '.grid .cover .title')).length === 3);
+  check('on: unread titles first, each part in sort order', (await order()) === 'Beta,Gamma,Alpha', await order());
+  // Leave the defaults for later tests.
+  await settings.click(box);
+  await page.select('.toolbar select', 'read');
+  await sleep(100);
+  await settings.close();
+  await page.close();
+});
+
 await scenario('resume and progress', async () => {
   const page = await open('read/Mock/m1/c2', { setup: [['save', 'm1'], ['progress', 'm1', 'c2', 12, 30]], noFailures: true, imageDelay: 120 });
   await sleep(1500);

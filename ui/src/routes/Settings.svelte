@@ -4,10 +4,12 @@
   import CategoryManager from '../components/CategoryManager.svelte';
   import DownloadsPanel from '../components/DownloadsPanel.svelte';
   import { formatBytes } from '../lib/format';
+  import { setUnreadFirst, unreadFirst } from '../lib/libraryprefs';
   import { api, errorMessage, type AppInfo } from '../lib/api';
   import { appUpdate, autoCheck, checkForAppUpdate, installAppUpdate, setAutoCheck } from '../lib/appupdate.svelte';
 
   let checkAtStart = $state(autoCheck());
+  let unreadOnTop = $state(unreadFirst());
   import { defaults, setDefault, type Settings } from '../lib/settings.svelte';
   import Spinner from '../components/Spinner.svelte';
 
@@ -141,6 +143,19 @@
       </div>
     </section>
   {/if}
+
+  <section data-section="library">
+    <h2>Library</h2>
+    <div class="card">
+      <label class="setting" data-setting="unreadFirst">
+        <span class="path">
+          <span>Unread titles first</span>
+          <span class="muted small">Titles with unread chapters are listed above caught-up ones, each in the library's sort order.</span>
+        </span>
+        <input type="checkbox" bind:checked={unreadOnTop} onchange={() => setUnreadFirst(unreadOnTop)} />
+      </label>
+    </div>
+  </section>
 
   <section data-section="categories">
     <h2>Library categories</h2>

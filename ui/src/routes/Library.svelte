@@ -14,6 +14,7 @@
   import Cover from '../components/Cover.svelte';
   import ErrorNotice from '../components/ErrorNotice.svelte';
   import Spinner from '../components/Spinner.svelte';
+  import { unreadFirst as prefersUnreadFirst } from '../lib/libraryprefs';
 
   type Sort = 'read' | 'updated' | 'title' | 'added';
   const SORTS: Record<Sort, string> = {
@@ -96,6 +97,9 @@
   );
   let filter = $state('');
   let sort = $state<Sort>(loadSort());
+  /** Titles with unread chapters before caught-up ones, each in sort order
+   *  (Settings → Library). */
+  const unreadFirst = prefersUnreadFirst();
 
   function loadSort(): Sort {
     try {
@@ -167,6 +171,7 @@
     else if (sort === 'read') by((e) => e.last_read_at ?? 0);
     else if (sort === 'updated') by((e) => e.last_update_at ?? 0);
     else by((e) => e.added_at ?? 0);
+    if (unreadFirst) return [...list.filter((e) => e.unread > 0), ...list.filter((e) => e.unread === 0)];
     return list;
   });
 
