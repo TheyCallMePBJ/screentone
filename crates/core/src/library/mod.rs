@@ -74,7 +74,8 @@ pub struct LibraryEntry {
     pub last_checked_at: Option<i64>,
     /// Why the last update check of this title failed.
     pub check_error: Option<String>,
-    /// Newest chapter found by an update check (ms), for sorting.
+    /// When the newest chapter came out (ms), for sorting: the source's date,
+    /// or when screentone first saw the chapter if that's earlier or missing.
     pub last_update_at: Option<i64>,
     pub chapters: u32,
     pub unread: u32,
@@ -294,32 +295,44 @@ impl Library {
         Ok(entries)
     }
 
-    /// Recently read titles, library or not, newest first.
+    /// Recently read titles, library or not, newest first, leaving out the
+    /// ones that are caught up (a new chapter or a re-read brings them back).
     pub fn history(&self, limit: u32) -> Result<Vec<LibraryEntry>> {
         let db = self.db();
-        let read = query_entries(
-            &db,
-            "m.last_read_at IS NOT NULL ORDER BY m.last_read_at DESC LIMIT ?1",
-            params![limit],
-        )?;
         // Titles read from several sources show once, as their main title.
         let mut seen = std::collections::HashSet::new();
         let mut entries = Vec::new();
-        for e in read {
-            let main = groups::main_of(&db, &e.source_id, &e.manga_id)?;
-            if !seen.insert(main.clone()) {
-                continue;
-            }
-            let mut m = if main.is_title(&e.source_id, &e.manga_id) {
-                e
-            } else {
-                match one_entry(&db, &main.source_id, &main.manga_id)? {
-                    Some(m) => m,
-                    None => continue,
+        let mut offset = 0;
+        while entries.len() < limit as usize {
+            let read = query_entries(
+                &db,
+                "m.last_read_at IS NOT NULL ORDER BY m.last_read_at DESC LIMIT ?1 OFFSET ?2",
+                params![limit, offset],
+            )?;
+            let done = read.len() < limit as usize;
+            offset += limit;
+            for e in read {
+                let main = groups::main_of(&db, &e.source_id, &e.manga_id)?;
+                if !seen.insert(main.clone()) {
+                    continue;
                 }
-            };
-            group_up(&db, &mut m)?;
-            entries.push(m);
+                let mut m = if main.is_title(&e.source_id, &e.manga_id) {
+                    e
+                } else {
+                    match one_entry(&db, &main.source_id, &main.manga_id)? {
+                        Some(m) => m,
+                        None => continue,
+                    }
+                };
+                group_up(&db, &mut m)?;
+                let caught_up = m.chapters > 0 && m.resume.is_none();
+                if !caught_up && entries.len() < limit as usize {
+                    entries.push(m);
+                }
+            }
+            if done {
+                break;
+            }
         }
         entries.sort_by_key(|e| std::cmp::Reverse(e.last_read_at));
         Ok(entries)
@@ -389,9 +402,10 @@ impl Library {
         let mut seen = std::collections::HashSet::new();
         {
             let mut upsert = tx.prepare_cached(
-                "INSERT INTO chapters (source_id, manga_id, chapter_id, position, data, first_seen, is_new)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT DO UPDATE SET position = excluded.position, data = excluded.data",
+                "INSERT INTO chapters (source_id, manga_id, chapter_id, position, data, first_seen, is_new, published)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, CAST(strftime('%s', ?8) AS INTEGER) * 1000)
+                 ON CONFLICT DO UPDATE SET position = excluded.position, data = excluded.data,
+                   published = excluded.published",
             )?;
             for (position, c) in chapters.iter().enumerate() {
                 // Some sources list a chapter twice; keep the first.
@@ -410,7 +424,8 @@ impl Library {
                     position as i64,
                     serde_json::to_string(c)?,
                     now,
-                    is_new
+                    is_new,
+                    c.published
                 ])?;
             }
         }
@@ -588,8 +603,8 @@ fn query_entries(
               ON p.source_id = c.source_id AND p.manga_id = c.manga_id AND p.chapter_id = c.chapter_id
             WHERE c.source_id = m.source_id AND c.manga_id = m.manga_id AND c.is_new = 1
               AND coalesce(p.read, 0) = 0),
-           (SELECT max(first_seen) FROM chapters c
-            WHERE c.source_id = m.source_id AND c.manga_id = m.manga_id AND c.is_new = 1)
+           (SELECT max(min(coalesce(c.published, c.first_seen), c.first_seen)) FROM chapters c
+            WHERE c.source_id = m.source_id AND c.manga_id = m.manga_id)
          FROM manga m WHERE {filter}"
     );
     let mut stmt = db.prepare_cached(&sql)?;

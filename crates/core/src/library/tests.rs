@@ -600,6 +600,44 @@ fn merging_entries_merges_their_categories() {
 }
 
 #[test]
+fn history_leaves_out_caught_up_titles() {
+    let tick = || std::thread::sleep(std::time::Duration::from_millis(3));
+    let l = lib();
+    let list: Vec<_> = (1..=2).map(|n| ch(&n.to_string(), n as f64)).collect();
+    // Five titles read, newest last: the odd ones finished.
+    for m in ["a", "b", "c", "d", "e"] {
+        l.remember("S", m, m, "").unwrap();
+        l.sync_chapters("S", m, &list).unwrap();
+        l.save_progress("S", m, "1", 9, 10, false).unwrap();
+        if matches!(m, "a" | "c" | "e") {
+            l.save_progress("S", m, "2", 9, 10, false).unwrap();
+        }
+        tick();
+    }
+    let history = |limit| -> Vec<String> {
+        l.history(limit)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.manga_id)
+            .collect()
+    };
+    assert_eq!(history(10), ["d", "b"]);
+    // The limit counts the titles shown, not the ones skipped.
+    assert_eq!(history(1), ["d"]);
+    assert_eq!(history(2), ["d", "b"]);
+    assert!(history(0).is_empty());
+
+    // A new chapter brings a caught-up title back.
+    let three: Vec<_> = (1..=3).map(|n| ch(&n.to_string(), n as f64)).collect();
+    l.sync_chapters("S", "c", &three).unwrap();
+    assert_eq!(history(10), ["d", "c", "b"]);
+    // So does re-reading one partway.
+    tick();
+    l.save_progress("S", "a", "1", 4, 10, true).unwrap();
+    assert_eq!(history(10), ["a", "d", "c", "b"]);
+}
+
+#[test]
 fn rereading_a_chapter_continues_from_it() {
     // Progress is ordered by save time (ms); keep the saves apart.
     let tick = || std::thread::sleep(std::time::Duration::from_millis(3));
@@ -653,4 +691,84 @@ fn rereading_a_chapter_continues_from_it() {
     tick();
     l.save_progress("S", "m", "2", 3, 10, true).unwrap();
     assert!(!l.progress("S", "m").unwrap().iter().any(|p| p.rereading));
+}
+
+#[test]
+fn latest_update_is_the_newest_chapter() {
+    let dated = |id: &str, n: f64, date: Option<&str>| Chapter {
+        published: date.map(Into::into),
+        ..ch(id, n)
+    };
+    let latest = |l: &Library, m: &str| l.entry("S", m).unwrap().unwrap().last_update_at;
+    let jan = 1_767_225_600_000; // 2026-01-01T00:00:00Z
+    let l = lib();
+    for m in ["a", "b", "c", "d"] {
+        l.remember("S", m, m, "").unwrap();
+    }
+    // The source's date of the newest chapter, whatever order they're in.
+    l.sync_chapters(
+        "S",
+        "a",
+        &[
+            dated("2", 2.0, Some("2026-01-01T00:00:00.000Z")),
+            dated("1", 1.0, Some("2025-06-01T00:00:00.000Z")),
+        ],
+    )
+    .unwrap();
+    assert_eq!(latest(&l, "a"), Some(jan));
+
+    // Without a date (or with one it can't read, or one in the future):
+    // when the chapter was first seen.
+    let before = now_ms();
+    l.sync_chapters("S", "b", &[dated("1", 1.0, None)]).unwrap();
+    l.sync_chapters("S", "c", &[dated("1", 1.0, Some("soon"))])
+        .unwrap();
+    l.sync_chapters("S", "d", &[dated("1", 1.0, Some("2999-01-01T00:00:00Z"))])
+        .unwrap();
+    let after = now_ms();
+    for m in ["b", "c", "d"] {
+        let t = latest(&l, m).unwrap();
+        assert!((before..=after).contains(&t), "{m}: {t}");
+    }
+
+    // A source that fixes a date later is followed.
+    l.sync_chapters(
+        "S",
+        "d",
+        &[dated("1", 1.0, Some("2026-01-01T00:00:00+00:00"))],
+    )
+    .unwrap();
+    assert_eq!(latest(&l, "d"), Some(jan));
+}
+
+#[test]
+fn upgrading_fills_in_chapter_dates() {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    for (i, sql) in schema::MIGRATIONS[..6].iter().enumerate() {
+        conn.execute_batch(sql).unwrap();
+        conn.pragma_update(None, "user_version", (i + 1) as i64)
+            .unwrap();
+    }
+    let data = |date: &str| {
+        serde_json::to_string(&Chapter {
+            published: Some(date.into()),
+            ..ch("1", 1.0)
+        })
+        .unwrap()
+    };
+    conn.execute(
+        "INSERT INTO chapters (source_id, manga_id, chapter_id, position, data, first_seen)
+         VALUES ('S', 'm', '1', 0, ?1, 5), ('S', 'm', '2', 1, ?2, 5)",
+        rusqlite::params![data("2026-01-01T00:00:00.000Z"), data("soon")],
+    )
+    .unwrap();
+    schema::migrate(&mut conn).unwrap();
+    let dates: Vec<Option<i64>> = conn
+        .prepare("SELECT published FROM chapters ORDER BY position")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(dates, [Some(1_767_225_600_000), None]);
 }

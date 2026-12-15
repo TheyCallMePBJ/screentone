@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 
 /// Each entry upgrades the schema by one version.
-const MIGRATIONS: &[&str] = &[
+pub(super) const MIGRATIONS: &[&str] = &[
     // 1: library, chapters, progress, app settings, extension state.
     "
     CREATE TABLE manga (
@@ -120,6 +120,13 @@ const MIGRATIONS: &[&str] = &[
     // it's finished again).
     "
     ALTER TABLE progress ADD COLUMN rereading INTEGER NOT NULL DEFAULT 0;
+    ",
+    // 7: when each chapter came out (ms; the source's date, if it gave one),
+    // for sorting the library by latest chapter.
+    "
+    ALTER TABLE chapters ADD COLUMN published INTEGER;
+    UPDATE chapters
+       SET published = CAST(strftime('%s', json_extract(data, '$.published')) AS INTEGER) * 1000;
     ",
 ];
 

@@ -1054,6 +1054,25 @@ await scenario('library list and continue reading', async () => {
   await page.close();
 });
 
+await scenario('sorting by latest update', async () => {
+  const dated = (date) => [{ id: 'x1', name: 'Chapter 1', number: 1, volume: null, group: null, language: null, published: date, sorting_index: null }];
+  const page = await open('', {
+    setup: [
+      ['save', 'm1', { title: 'Middle', chapters: dated('2026-06-01T00:00:00.000Z') }],
+      ['save', 'm2', { title: 'Newest' }], // the mock chapters, from November 2026
+      ['save', 'm3', { title: 'Oldest', chapters: dated('2025-01-01T00:00:00.000Z') }],
+      ['progress', 'm1', 'x1', 0, 30], // read last, so the default sort puts it first
+    ],
+  });
+  await until(async () => (await text(page, '.grid .cover .title')).length === 3);
+  await page.select('.toolbar select', 'updated');
+  await until(async () => (await text(page, '.grid .cover .title'))[0] === 'Newest');
+  const order = (await text(page, '.grid .cover .title')).join();
+  check('newest chapter first', order === 'Newest,Middle,Oldest', order);
+  await page.select('.toolbar select', 'read'); // the choice is remembered; leave the default for later tests
+  await page.close();
+});
+
 await scenario('resume and progress', async () => {
   const page = await open('read/Mock/m1/c2', { setup: [['save', 'm1'], ['progress', 'm1', 'c2', 12, 30]], noFailures: true, imageDelay: 120 });
   await sleep(1500);
@@ -1108,6 +1127,13 @@ await scenario('re-reading a chapter', async () => {
     ['progress', 'm1', 'c4', 20, 30],
     ['progress', 'm1', 'c2', 9, 30, true],
   ];
+  // Before the re-read the title is caught up, and Continue reading leaves it out.
+  const caughtUp = await open('', { setup: [...setup.slice(0, -1), ['save', 'm2', { title: 'Another' }], ['progress', 'm2', 'c1', 9, 30]] });
+  await until(async () => (await caughtUp.$$('.row .cover')).length);
+  const shown = await caughtUp.$$eval('.row .cover', (e) => e.map((a) => a.getAttribute('href')));
+  check('continue reading leaves out a caught-up title', shown.join() === '#/read/Mock/m2/c1', shown.join());
+  await caughtUp.close();
+
   const lib = await open('', { setup });
   await until(async () => (await lib.$$('.row .cover')).length);
   const cont = await lib.$$eval('.row .cover', (e) => e.map((a) => ({ href: a.getAttribute('href'), sub: a.querySelector('.subtitle')?.textContent })));

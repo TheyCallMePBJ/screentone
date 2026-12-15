@@ -122,13 +122,13 @@
     const list = stored.get(key(s, m)) ?? [];
     const pr = prog(s, m);
     const unreadList = list.filter((x) => !pr.get(x.chapter.id)?.read);
-    const news = list.filter((x) => x.is_new);
     return {
       ...e,
       chapters: list.length,
       unread: unreadList.length,
       new: unreadList.filter((x) => x.is_new).length,
-      last_update_at: news.length ? Math.max(...news.map((x) => x.first_seen)) : null,
+      // The newest chapter: the source's date, or when it was first seen if that's earlier or missing.
+      last_update_at: list.length ? Math.max(...list.map((x) => Math.min(Date.parse(x.chapter.published) || x.first_seen, x.first_seen))) : null,
       resume: resume(s, m),
       in_library: main?.in_library ?? e.in_library,
       sources: members(s, m),
@@ -338,7 +338,12 @@
 
     library: () => library(),
     history: ({ limit }) =>
-      [...manga.values()].filter((e) => e.last_read_at).sort((a, b) => b.last_read_at - a.last_read_at).slice(0, limit).map((e) => entry(e.source_id, e.manga_id)),
+      [...manga.values()]
+        .filter((e) => e.last_read_at)
+        .sort((a, b) => b.last_read_at - a.last_read_at)
+        .map((e) => entry(e.source_id, e.manga_id))
+        .filter((e) => !(e.chapters > 0 && !e.resume)) // caught up
+        .slice(0, limit),
     manga_state: ({ source, manga: m }) => ({ entry: entry(source, m), progress: [...prog(source, m).values()] }),
     set_in_library: ({ source, manga: m, inLibrary, title, cover }) => {
       remember(source, m, title, cover);
