@@ -6,6 +6,8 @@
 //! - `i/<source id>/<base64url image URL>`: an image fetched through the
 //!   source's request interceptor and cached on disk
 //! - `icon/<source id>`: an installed source's icon
+//! - `d/<base64url JSON>`: a page of a downloaded chapter (see
+//!   `downloads::local_pages`)
 
 use std::{borrow::Cow, sync::Arc};
 
@@ -43,7 +45,7 @@ pub fn handle<R: Runtime>(
     });
 }
 
-type Served = Result<(Vec<u8>, &'static str), (StatusCode, String)>;
+pub type Served = Result<(Vec<u8>, &'static str), (StatusCode, String)>;
 
 async fn serve(state: &AppState, path: &str) -> Served {
     let decoded = percent_encoding::percent_decode_str(path)
@@ -57,8 +59,9 @@ async fn serve(state: &AppState, path: &str) -> Served {
                 .ok()
                 .and_then(|b| String::from_utf8(b).ok())
                 .ok_or_else(|| bad("bad image URL encoding"))?;
-            image(state, source, &url).await
+            load_image(state, source, &url, true).await
         }
+        (Some("d"), Some(encoded), None) => crate::downloads::serve_page(state, encoded).await,
         (Some("icon"), Some(source), None) => {
             let path = state
                 .store
@@ -76,7 +79,10 @@ fn bad(message: &str) -> (StatusCode, String) {
     (StatusCode::BAD_REQUEST, message.to_owned())
 }
 
-async fn image(state: &AppState, source_id: &str, url: &str) -> Served {
+/// An image fetched through the source's request interceptor, or from the
+/// cache. `keep`: put a fetched image in the cache (downloads don't, so
+/// they don't push out what's being read).
+pub async fn load_image(state: &AppState, source_id: &str, url: &str, keep: bool) -> Served {
     if let Some(hit) = cached(state, url) {
         return Ok(hit);
     }
@@ -117,7 +123,7 @@ async fn image(state: &AppState, source_id: &str, url: &str) -> Served {
             format!("{host} didn't send an image"),
         ));
     };
-    if let Err(e) = state.images.put(url, &response.body) {
+    if keep && let Err(e) = state.images.put(url, &response.body) {
         tracing::warn!("image cache write failed: {e}");
     }
     Ok((response.body, mime))

@@ -15,7 +15,7 @@ repo URLs they want, the same way they would in Paperback.
 
 Download the latest build from the
 [Releases page](https://github.com/TheyCallMePBJ/screentone/releases).
-screentone is in **pre-release** (0.1.x): it's usable day to day, but expect
+screentone is in **pre-release** (0.x): it's usable day to day, but expect
 rough edges, and please report what you find (Settings → About → Report a
 bug). Releases are marked as pre-releases, so take the newest one at the top
 of the page rather than looking for GitHub's "Latest" badge.
@@ -64,13 +64,20 @@ Titles in your library are checked for new chapters in the background, and
 new ones show up in **Updates**. Sort the library into your own
 **categories** from a title's page or Settings.
 
+To read without a connection, **download** chapters from a title's page:
+the **Download** menu above the chapter list takes the unread ones, all of
+them or the ones you choose, and each chapter has its own download button.
+Settings → Downloads shows the queue (pause, retry, cancel) and where the
+downloads go: a `downloads` folder next to your library unless you pick
+another. Each chapter is a plain folder of images
+(`<source>/<title>/<chapter>/001.jpg`, …).
+
 ## Goals
 
 - Run unmodified Paperback **0.8** extensions (`@paperback/types` 0.8.x), both
   content sources and trackers (AniList, MyAnimeList, …)
 - A fast, smooth reader for both paged manga and long-strip manhwa
 - A local library with read progress, update checks and downloads
-  (downloads aren't built yet; see the [Roadmap](#roadmap))
 - First-class support for both Linux and Windows
 
 ## Non-goals (for now)
@@ -340,16 +347,23 @@ Images are where performance is won or lost:
   [Releasing](#releasing)).
 - **Windows testing:** cross-compiling Tauri for Windows from Linux isn't
   reliable. Use CI builds and a Windows VM.
-- **Download file names** (for downloads, once they exist): strip
-  `< > : " / \ | ? *`, avoid reserved names (`CON`, `NUL`, `COM1`…), drop
-  trailing dots and spaces, and keep paths under 260 characters.
+- **Download file names:** downloads are folders named after the source,
+  title and chapter, so they can be found outside the app. Names drop
+  `< > : " / \ | ? *` and control characters, reserved names (`CON`, `NUL`,
+  `COM1`…) get a `_` in front, trailing dots and spaces go, and each name is
+  at most 60 characters, keeping paths under Windows' 260. Two chapters that
+  would get the same folder (ignoring case, as Windows does) get `(2)`,
+  `(3)`…. The library stores each chapter's folder relative to the
+  downloads folder, so changing that folder moves the downloads with it.
+  Pages are written under a temporary name and renamed when complete, so an
+  interrupted download picks up from the pages already saved.
 - **Build dependency:** `rquickjs` compiles QuickJS (C). That works with the
   MSVC toolchain on Windows and gcc/clang on Linux (see
   [Development](#development)).
 
 ## Development
 
-Needs Rust 1.92+ and Node 22+. On Linux, the webview build dependencies are
+Needs Rust 1.94+ and Node 22+. On Linux, the webview build dependencies are
 `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev` (Debian and
 Ubuntu names), plus a C compiler for QuickJS. Windows needs the MSVC
 toolchain; WebView2 ships with Windows.
@@ -545,7 +559,9 @@ signed with a new one; they'd have to be reinstalled by hand.
 ### Milestone 3: hardening
 - [ ] Cloudflare flow tested live in the app on both platforms, plus the
       hidden-webview fallback if it turns out to be needed
-- [ ] Downloads (safe file names, resume)
+- [x] Downloads (safe file names, resume): a queue worked through in the
+      background (a chapter at a time per source), read offline from disk,
+      in a folder you can change
 - [x] Per-call timeouts and context memory limits; error reporting in the UI
       (failures by kind, background failures shown in a corner message, all
       of them in the log file)

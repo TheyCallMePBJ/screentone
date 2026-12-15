@@ -6,6 +6,7 @@
 //! async tasks call them directly.
 
 mod categories;
+mod downloads;
 mod groups;
 mod schema;
 mod secret;
@@ -21,13 +22,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 pub use categories::Category;
+pub use downloads::{Download, DownloadState, QueuedDownload};
 pub use groups::SourceRef;
 pub use secret::{KeyLocation, KeySource};
 pub use tracking::TrackerLink;
 
 use crate::{
     Result,
-    source::Chapter,
+    source::{Chapter, Manga},
     state::{Scope, StateStore},
 };
 
@@ -235,6 +237,31 @@ impl Library {
             )?;
         }
         Ok(inserted > 0)
+    }
+
+    /// Keeps a known title's details (from the source), for showing them
+    /// when the source can't be reached. Titles the library doesn't know
+    /// aren't stored.
+    pub fn save_details(&self, source: &str, manga: &str, details: &Manga) -> Result<()> {
+        self.db().execute(
+            "UPDATE manga SET details = ?3 WHERE source_id = ?1 AND manga_id = ?2",
+            params![source, manga, serde_json::to_string(details)?],
+        )?;
+        Ok(())
+    }
+
+    /// The details [`save_details`](Self::save_details) kept.
+    pub fn saved_details(&self, source: &str, manga: &str) -> Result<Option<Manga>> {
+        let json: Option<String> = self
+            .db()
+            .query_row(
+                "SELECT details FROM manga WHERE source_id = ?1 AND manga_id = ?2",
+                params![source, manga],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
     }
 
     pub fn knows(&self, source: &str, manga: &str) -> Result<bool> {

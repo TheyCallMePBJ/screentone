@@ -154,13 +154,34 @@ pub async fn search(
     Ok(source.search(&query, cursor.as_ref()).await?)
 }
 
+/// A title's details from the source. Known titles keep the last ones, and
+/// show those when the source can't be reached (offline, site down).
 #[tauri::command]
 pub async fn manga_details(
     state: AppStateRef<'_>,
     source: String,
     manga: String,
 ) -> AppResult<Manga> {
-    Ok(state.source(&source).await?.manga_details(&manga).await?)
+    let fetched =
+        async { Ok::<_, AppError>(state.source(&source).await?.manga_details(&manga).await?) }
+            .await;
+    match fetched {
+        Ok(details) => {
+            if let Err(e) = state.library.save_details(&source, &manga, &details) {
+                tracing::warn!(%source, %manga, "couldn't keep the details: {e}");
+            }
+            Ok(details)
+        }
+        // A Cloudflare check is for the user to pass, not to hide.
+        Err(e) if e.kind != "cloudflare" => match state.library.saved_details(&source, &manga)? {
+            Some(saved) => {
+                tracing::info!(%source, %manga, "showing saved details");
+                Ok(saved)
+            }
+            None => Err(e),
+        },
+        Err(e) => Err(e),
+    }
 }
 
 /// The chapter list in reading order. Titles in the library or history
@@ -186,6 +207,8 @@ pub async fn chapters(
     Ok(screentone_core::source::reading_order(chapters))
 }
 
+/// A chapter's page addresses. A downloaded chapter's come from disk (no
+/// source or connection needed).
 #[tauri::command]
 pub async fn pages(
     state: AppStateRef<'_>,
@@ -193,6 +216,9 @@ pub async fn pages(
     manga: String,
     chapter: String,
 ) -> AppResult<Vec<String>> {
+    if let Some(local) = crate::downloads::local_pages(&state, &source, &manga, &chapter).await {
+        return Ok(local);
+    }
     Ok(state.source(&source).await?.pages(&manga, &chapter).await?)
 }
 

@@ -217,6 +217,8 @@ export interface SourceRef {
 export interface MangaState {
   entry: LibraryEntry | null;
   progress: ChapterProgress[];
+  /** The details kept from the source last time, shown until fresh ones arrive. */
+  details?: Manga | null;
 }
 
 export interface UpdateEntry {
@@ -321,6 +323,50 @@ export interface SyncSummary {
   waiting: number;
   errors: string[];
   skipped: boolean;
+}
+
+export type DownloadState = 'queued' | 'failed' | 'done';
+
+/** A downloaded chapter, or one waiting (or failed) to be. */
+export interface Download {
+  source_id: string;
+  manga_id: string;
+  chapter_id: string;
+  /** Its folder, relative to the downloads folder. */
+  dir: string;
+  state: DownloadState;
+  /** Page count, once known. */
+  pages: number;
+  /** Pages on disk so far. */
+  saved: number;
+  bytes: number;
+  error: string | null;
+  /** It failed on a Cloudflare check. */
+  cloudflare: boolean;
+  queued_at: number;
+  done_at: number | null;
+}
+
+export interface QueuedDownload extends Download {
+  title: string;
+  chapter: Chapter;
+}
+
+export interface DownloadsInfo {
+  dir: string;
+  /** The folder is the default one, in the app's data folder. */
+  default: boolean;
+  paused: boolean;
+  /** Bytes the downloads take up. */
+  size: number;
+}
+
+export interface DownloadProgress {
+  source_id: string;
+  manga_id: string;
+  chapter_id: string;
+  saved: number;
+  pages: number;
 }
 
 /** Paperback `SourceIntents` bits, from the repo index. */
@@ -443,7 +489,32 @@ export const api = {
   trackedProgress: (tracker: string, trackerManga: string) =>
     invoke<TrackedProgress | null>('tracked_progress', { tracker, trackerManga }),
   syncTrackers: () => invoke<SyncSummary>('sync_trackers'),
+
+  /** Queues chapters for download; resolves to how many were queued. */
+  downloadChapters: (source: string, manga: string, chapters: string[], title: string, cover: string) =>
+    invoke<number>('download_chapters', { source, manga, chapters, title, cover }),
+  titleDownloads: (source: string, manga: string) => invoke<Download[]>('title_downloads', { source, manga }),
+  downloadQueue: () => invoke<QueuedDownload[]>('download_queue'),
+  /** Deletes a title's downloads (these chapters, or all), cancelling queued ones. */
+  removeDownloads: (source: string, manga: string, chapters: string[] | null) =>
+    invoke<void>('remove_downloads', { source, manga, chapters }),
+  retryDownloads: () => invoke<void>('retry_downloads'),
+  pauseDownloads: (paused: boolean) => invoke<void>('pause_downloads', { paused }),
+  downloadsInfo: () => invoke<DownloadsInfo>('downloads_info'),
+  /** Asks for a folder and moves the downloads there; null if none was picked. */
+  chooseDownloadsDir: () => invoke<DownloadsInfo | null>('choose_downloads_dir'),
+  resetDownloadsDir: () => invoke<DownloadsInfo>('reset_downloads_dir'),
+  openDownloadsFolder: () => invoke<void>('open_downloads_folder'),
 };
+
+/** The download queue or a title's downloads changed. */
+export function onDownloadsChanged(f: () => void): Promise<UnlistenFn> {
+  return listen('downloads-changed', f);
+}
+
+export function onDownloadProgress(f: (p: DownloadProgress) => void): Promise<UnlistenFn> {
+  return listen<DownloadProgress>('download-progress', (e) => f(e.payload));
+}
 
 export function onTrackersSynced(f: () => void): Promise<UnlistenFn> {
   return listen('trackers-synced', f);
@@ -472,13 +543,15 @@ function base64url(text: string): string {
 
 /**
  * URL for an image (page or cover) fetched through the source's request
- * interceptor and cached on disk. `attempt` busts the webview's cache after
- * a failure.
+ * interceptor and cached on disk, or (`download:` pages) read from a
+ * downloaded chapter. `attempt` busts the webview's cache after a failure.
  */
 export function imageUrl(source: string, url: string, attempt = 0): string {
   if (!url) return '';
   if (url.startsWith('data:')) return url;
-  const src = convertFileSrc(`i/${source}/${base64url(url)}`, 'img');
+  const src = url.startsWith('download:')
+    ? convertFileSrc(`d/${url.slice('download:'.length)}`, 'img')
+    : convertFileSrc(`i/${source}/${base64url(url)}`, 'img');
   return attempt ? `${src}?attempt=${attempt}` : src;
 }
 

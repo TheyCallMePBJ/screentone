@@ -193,6 +193,23 @@ async fn check_one(
         .library
         .sync_chapters(&entry.source_id, &entry.manga_id, &reading_order(chapters))
         .map_err(|e| e.to_string())?;
+    // Titles saved before details were kept get them once, for showing
+    // their page offline.
+    if matches!(
+        state
+            .library
+            .saved_details(&entry.source_id, &entry.manga_id),
+        Ok(None)
+    ) {
+        match source.manga_details(&entry.manga_id).await {
+            Ok(details) => {
+                let _ = state
+                    .library
+                    .save_details(&entry.source_id, &entry.manga_id, &details);
+            }
+            Err(e) => tracing::info!(manga = %entry.manga_id, "couldn't fetch the details: {e}"),
+        }
+    }
     Ok(added.len())
 }
 

@@ -1,6 +1,7 @@
 //! screentone core: extension host, Paperback compatibility layers, networking.
 
 pub mod compat;
+pub mod downloads;
 mod error;
 pub mod form;
 pub mod images;

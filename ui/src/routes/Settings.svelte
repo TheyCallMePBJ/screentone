@@ -2,6 +2,8 @@
   // App settings: what titles start with in the reader and chapter list,
   // and storage.
   import CategoryManager from '../components/CategoryManager.svelte';
+  import DownloadsPanel from '../components/DownloadsPanel.svelte';
+  import { formatBytes } from '../lib/format';
   import { api, errorMessage, type AppInfo } from '../lib/api';
   import { appUpdate, autoCheck, checkForAppUpdate, installAppUpdate, setAutoCheck } from '../lib/appupdate.svelte';
 
@@ -31,12 +33,6 @@
   async function clearCache() {
     await api.clearImageCache();
     cacheSize = await api.imageCacheSize();
-  }
-
-  function formatBytes(n: number): string {
-    if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-    if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-    return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
   }
 
   type Choice<K extends keyof Settings> = { key: K; legend: string; options: [Settings[K], string][] };
@@ -152,7 +148,13 @@
     <CategoryManager />
   </section>
 
-  <section>
+  <section data-section="downloads">
+    <h2>Downloads</h2>
+    <p class="muted small">Downloaded chapters read without a connection. Download them from a title's page.</p>
+    <DownloadsPanel />
+  </section>
+
+  <section data-section="storage">
     <h2>Storage</h2>
     <div class="card">
       <div class="line">

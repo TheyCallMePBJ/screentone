@@ -320,7 +320,14 @@
       const n = cursor?.page ?? 1;
       return { items: Array.from({ length: 6 }, (_, i) => tile(`s${n}-${i}`, `${query.title ?? 'tagged'} ${n}.${i}`)), next: n < 2 ? { page: n + 1 } : null };
     },
-    manga_details: ({ manga: m }) => details(m),
+    manga_details: async ({ source, manga: m }) => {
+      if (opts.detailsDelay) await delay(opts.detailsDelay);
+      const d = details(m);
+      // Known titles keep them (shown first next time).
+      const e = manga.get(key(source, m));
+      if (e) e.details = d;
+      return d;
+    },
     chapters: ({ source, manga: m, refresh }) => {
       const k = key(source, m);
       if (!refresh && stored.get(k)?.length) return stored.get(k).map((x) => x.chapter);
@@ -344,7 +351,7 @@
         .map((e) => entry(e.source_id, e.manga_id))
         .filter((e) => !(e.chapters > 0 && !e.resume)) // caught up
         .slice(0, limit),
-    manga_state: ({ source, manga: m }) => ({ entry: entry(source, m), progress: [...prog(source, m).values()] }),
+    manga_state: ({ source, manga: m }) => ({ entry: entry(source, m), progress: [...prog(source, m).values()], details: manga.get(key(source, m))?.details ?? null }),
     set_in_library: ({ source, manga: m, inLibrary, title, cover }) => {
       remember(source, m, title, cover);
       const e = manga.get(key(source, m));
@@ -500,6 +507,119 @@
     },
   };
 
+  // ---- downloads (mirrors src-tauri/src/downloads.rs) ------------------------------
+  // Queued chapters advance by `downloadStep` pages every `downloadTick` ms
+  // (opts), a chapter at a time per source; `fake.holdDownloads` stops them.
+  const downloads = new Map(); // key + chapter -> Download
+  const dkey = (s, m, c) => `${key(s, m)}\u0000${c}`;
+  const downloadInfo = { dir: '/data/downloads', default: true, paused: false };
+  const pageCount = (chapter) => (chapter === 'c3' ? 8 : 30);
+  const b64 = (text) => btoa(unescape(encodeURIComponent(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const titleOf = (s, m) => manga.get(key(s, m))?.title || m;
+  let downloadTimer = null;
+  const downloadTick = () => {
+    downloadTimer = null;
+    if (downloadInfo.paused || fake.holdDownloads) return;
+    const busy = new Set();
+    let left = false;
+    for (const d of [...downloads.values()].sort((a, b) => a.queued_at - b.queued_at)) {
+      if (d.state !== 'queued' || busy.has(d.source_id)) continue;
+      busy.add(d.source_id);
+      if (fake.downloadFails.has(d.chapter_id)) {
+        const cloudflare = fake.downloadFails.get(d.chapter_id) === 'cloudflare';
+        Object.assign(d, { state: 'failed', error: cloudflare ? 'The source needs a Cloudflare check' : 'Page 3 didn\'t download: cdn.test answered HTTP 500', cloudflare });
+        emit('downloads-changed', null);
+        left = true;
+        continue;
+      }
+      d.pages = pageCount(d.chapter_id);
+      d.saved = Math.min(d.pages, d.saved + (opts.downloadStep ?? 10));
+      emit('download-progress', { source_id: d.source_id, manga_id: d.manga_id, chapter_id: d.chapter_id, saved: d.saved, pages: d.pages });
+      if (d.saved >= d.pages) {
+        Object.assign(d, { state: 'done', bytes: d.pages * 200_000, done_at: now() });
+        emit('downloads-changed', null);
+      }
+      left = true;
+    }
+    if (left) kickDownloads();
+  };
+  const kickDownloads = () => {
+    if (!downloadTimer) downloadTimer = setTimeout(downloadTick, opts.downloadTick ?? 40);
+  };
+  const queueDownloads = (s, m, ids) => {
+    let n = 0;
+    for (const { chapter: c } of stored.get(key(s, m)) ?? []) {
+      if (!ids.includes(c.id)) continue;
+      const old = downloads.get(dkey(s, m, c.id));
+      if (old && old.state !== 'failed') continue;
+      if (old) Object.assign(old, { state: 'queued', error: null, cloudflare: false, queued_at: now() });
+      else {
+        const dir = `${s}/${titleOf(s, m)}/${c.name}`;
+        downloads.set(dkey(s, m, c.id), { source_id: s, manga_id: m, chapter_id: c.id, dir, state: 'queued', pages: 0, saved: 0, bytes: 0, error: null, cloudflare: false, queued_at: now(), done_at: null });
+      }
+      n++;
+    }
+    if (n) {
+      emit('downloads-changed', null);
+      kickDownloads();
+    }
+    return n;
+  };
+  const downloadSize = () => [...downloads.values()].reduce((n, d) => n + (d.state === 'done' ? d.bytes : d.saved * 200_000), 0);
+  const info = () => ({ ...downloadInfo, size: downloadSize() });
+  const sourcePages = handlers.pages;
+  Object.assign(handlers, {
+    pages: (args) => {
+      const d = downloads.get(dkey(args.source, args.manga, args.chapter));
+      if (d?.state === 'done') return Array.from({ length: d.pages }, (_, i) => `download:${b64(JSON.stringify([args.source, args.manga, args.chapter, i]))}`);
+      return sourcePages(args);
+    },
+    download_chapters: ({ source, manga: m, chapters, title, cover }) => {
+      remember(source, m, title, cover);
+      if (!stored.get(key(source, m))?.length) sync(source, m, sourceChapters());
+      return queueDownloads(source, m, chapters);
+    },
+    title_downloads: ({ source, manga: m }) => [...downloads.values()].filter((d) => d.source_id === source && d.manga_id === m).sort((a, b) => a.queued_at - b.queued_at),
+    download_queue: () =>
+      [...downloads.values()]
+        .filter((d) => d.state !== 'done')
+        .sort((a, b) => a.queued_at - b.queued_at)
+        .map((d) => ({ ...d, title: titleOf(d.source_id, d.manga_id), chapter: stored.get(key(d.source_id, d.manga_id))?.find((x) => x.chapter.id === d.chapter_id)?.chapter })),
+    remove_downloads: ({ source, manga: m, chapters }) => {
+      for (const d of [...downloads.values()]) {
+        if (d.source_id === source && d.manga_id === m && (!chapters || chapters.includes(d.chapter_id))) downloads.delete(dkey(source, m, d.chapter_id));
+      }
+      emit('downloads-changed', null);
+      return null;
+    },
+    retry_downloads: () => {
+      for (const d of downloads.values()) if (d.state === 'failed') Object.assign(d, { state: 'queued', error: null, cloudflare: false });
+      fake.downloadFails.clear();
+      emit('downloads-changed', null);
+      kickDownloads();
+      return null;
+    },
+    pause_downloads: ({ paused }) => {
+      downloadInfo.paused = paused;
+      emit('downloads-changed', null);
+      kickDownloads();
+      return null;
+    },
+    downloads_info: () => info(),
+    choose_downloads_dir: () => {
+      if (fake.pickFolder === null) return null;
+      Object.assign(downloadInfo, { dir: fake.pickFolder, default: false });
+      emit('downloads-changed', null);
+      return info();
+    },
+    reset_downloads_dir: () => {
+      Object.assign(downloadInfo, { dir: '/data/downloads', default: true });
+      emit('downloads-changed', null);
+      return info();
+    },
+    open_downloads_folder: () => null,
+  });
+
   const internals = {
     callbacks: new Map(),
     nextId: 1,
@@ -558,6 +678,30 @@
     defaults: () => defaultSettings,
     sync: () => handlers.sync_trackers(),
     groups,
+    /** As if a title's details had been kept, with this title. */
+    keptDetails(m, title) {
+      manga.get(key('Mock', m)).details = { ...details(m), titles: [title] };
+    },
+    /** Chapters whose download fails (`'cloudflare'` or `'error'`, by id). */
+    downloadFails: new Map(Object.entries(opts.downloadFails ?? {})),
+    /** Downloads don't move on while this is set. */
+    holdDownloads: !!opts.holdDownloads,
+    releaseDownloads() {
+      fake.holdDownloads = false;
+      kickDownloads();
+    },
+    /** The folder the folder picker answers with (null: cancelled). */
+    pickFolder: '/media/manga',
+    /** As if these chapters of a title had been downloaded. */
+    downloaded(m, ...ids) {
+      for (const c of ids) {
+        downloads.set(dkey('Mock', m, c), { source_id: 'Mock', manga_id: m, chapter_id: c, dir: `Mock/${titleOf('Mock', m)}/${c}`, state: 'done', pages: pageCount(c), saved: pageCount(c), bytes: pageCount(c) * 200_000, error: null, cloudflare: false, queued_at: now(), done_at: now() });
+      }
+    },
+    /** Queues chapters as the title page would. */
+    queue(m, ...ids) {
+      queueDownloads('Mock', m, ids);
+    },
     /** Puts a saved title in categories (by name). */
     categorise(m, ...names) {
       inCategories.set(key('Mock', m), new Set(categories.filter((c) => names.includes(c.name)).map((c) => c.id)));

@@ -128,6 +128,31 @@ pub(super) const MIGRATIONS: &[&str] = &[
     UPDATE chapters
        SET published = CAST(strftime('%s', json_extract(data, '$.published')) AS INTEGER) * 1000;
     ",
+    // 8: downloaded chapters, and the ones waiting to be.
+    "
+    CREATE TABLE downloads (
+        source_id  TEXT NOT NULL,
+        manga_id   TEXT NOT NULL,
+        chapter_id TEXT NOT NULL,
+        dir        TEXT NOT NULL,              -- relative to the downloads folder
+        state      TEXT NOT NULL,              -- queued, failed or done
+        pages      INTEGER NOT NULL DEFAULT 0, -- once known
+        saved      INTEGER NOT NULL DEFAULT 0, -- pages on disk
+        bytes      INTEGER NOT NULL DEFAULT 0, -- once done
+        error      TEXT,
+        cloudflare INTEGER NOT NULL DEFAULT 0, -- failed on a Cloudflare check
+        queued_at  INTEGER NOT NULL,
+        done_at    INTEGER,
+        PRIMARY KEY (source_id, manga_id, chapter_id)
+    );
+    CREATE UNIQUE INDEX downloads_dir ON downloads (dir COLLATE NOCASE); -- Windows ignores case
+    CREATE INDEX downloads_queue ON downloads (state, queued_at);
+    ",
+    // 9: a title's details as the source last gave them (JSON), so its page
+    // shows without a connection.
+    "
+    ALTER TABLE manga ADD COLUMN details TEXT;
+    ",
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {

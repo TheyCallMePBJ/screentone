@@ -122,7 +122,7 @@ pub fn open_link(url: String) -> AppResult<()> {
 }
 
 /// Hands a path or URL to the desktop's default handler.
-fn open(target: &std::ffi::OsStr) -> AppResult<()> {
+pub(crate) fn open(target: &std::ffi::OsStr) -> AppResult<()> {
     #[cfg(target_os = "windows")]
     let mut cmd = std::process::Command::new("explorer");
     #[cfg(target_os = "macos")]

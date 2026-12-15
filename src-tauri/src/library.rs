@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use screentone_core::{
     library::{Category, ChapterProgress, LibraryEntry, UpdateEntry},
-    source::{Source, reading_order},
+    source::{Manga, Source, reading_order},
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -26,6 +26,8 @@ pub struct MangaState {
     /// `None` if the title was never saved or read.
     entry: Option<LibraryEntry>,
     progress: Vec<ChapterProgress>,
+    /// The details kept from the source, shown until fresh ones arrive.
+    details: Option<Manga>,
 }
 
 #[tauri::command]
@@ -47,6 +49,7 @@ pub async fn manga_state(
     Ok(MangaState {
         entry: state.library.entry(&source, &manga)?,
         progress: state.library.progress(&source, &manga)?,
+        details: state.library.saved_details(&source, &manga)?,
     })
 }
 
@@ -62,7 +65,12 @@ pub async fn set_in_library(
     cover: String,
 ) -> AppResult<Option<LibraryEntry>> {
     let lib = &state.library;
-    lib.remember(&source, &manga, &title, &cover)?;
+    if lib.remember(&source, &manga, &title, &cover)? {
+        // Opening its page fetched the details before the title was known.
+        let state = state.inner().clone();
+        let (source, manga) = (source.clone(), manga.clone());
+        tauri::async_runtime::spawn(async move { keep_details(&state, &source, &manga).await });
+    }
     lib.set_in_library(&source, &manga, in_library)?;
     if in_library
         && lib.chapters(&source, &manga)?.is_empty()
@@ -72,6 +80,25 @@ pub async fn set_in_library(
         tracing::warn!(%source, %manga, "couldn't fetch chapters: {}", e.message);
     }
     Ok(lib.entry(&source, &manga)?)
+}
+
+/// Fetches a known title's details and keeps them (with its title and cover).
+pub async fn keep_details(state: &AppState, source: &str, manga: &str) {
+    let details = match state.source(source).await {
+        Ok(s) => s.manga_details(manga).await.map_err(|e| e.to_string()),
+        Err(e) => Err(e.message),
+    };
+    match details {
+        Ok(details) => {
+            let lib = &state.library;
+            let title = details.titles.first().cloned().unwrap_or_default();
+            let _ = lib.remember(source, manga, &title, &details.image);
+            if let Err(e) = lib.save_details(source, manga, &details) {
+                tracing::warn!(%source, %manga, "couldn't keep the details: {e}");
+            }
+        }
+        Err(e) => tracing::warn!(%source, %manga, "couldn't fetch the details: {e}"),
+    }
 }
 
 /// Saves the reading position. A title read for the first time is
@@ -95,14 +122,8 @@ pub async fn save_progress(
         let state = state.inner().clone();
         let (source, manga) = (source.clone(), manga.clone());
         tauri::async_runtime::spawn(async move {
-            if new
-                && let Ok(s) = state.source(&source).await
-                && let Ok(details) = s.manga_details(&manga).await
-            {
-                let title = details.titles.first().cloned().unwrap_or_default();
-                let _ = state
-                    .library
-                    .remember(&source, &manga, &title, &details.image);
+            if new {
+                keep_details(&state, &source, &manga).await;
             }
             if let Err(e) = store_chapters(&state, &source, &manga).await {
                 tracing::warn!(%source, %manga, "couldn't fetch chapters: {}", e.message);

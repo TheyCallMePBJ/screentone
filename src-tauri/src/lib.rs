@@ -4,6 +4,7 @@ mod about;
 mod app_update;
 mod cloudflare;
 mod commands;
+mod downloads;
 mod error;
 mod library;
 mod oauth;
@@ -21,6 +22,7 @@ use crate::state::AppState;
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let paths = app.path();
             // SCREENTONE_DATA_DIR keeps data and cache in one folder instead
@@ -44,7 +46,8 @@ pub fn run() {
             let state = Arc::new(AppState::new(&data, &cache)?);
             app.manage(state.clone());
             tauri::async_runtime::spawn(updates::schedule(app.handle().clone(), state.clone()));
-            tauri::async_runtime::spawn(trackers::schedule(app.handle().clone(), state));
+            tauri::async_runtime::spawn(trackers::schedule(app.handle().clone(), state.clone()));
+            tauri::async_runtime::spawn(downloads::schedule(app.handle().clone(), state));
             Ok(())
         })
         .on_page_load(|webview, payload| {
@@ -91,6 +94,16 @@ pub fn run() {
             commands::solve_cloudflare,
             commands::image_cache_size,
             commands::clear_image_cache,
+            downloads::download_chapters,
+            downloads::title_downloads,
+            downloads::download_queue,
+            downloads::remove_downloads,
+            downloads::retry_downloads,
+            downloads::pause_downloads,
+            downloads::downloads_info,
+            downloads::choose_downloads_dir,
+            downloads::reset_downloads_dir,
+            downloads::open_downloads_folder,
             about::app_info,
             about::open_folder,
             about::open_link,

@@ -2,7 +2,19 @@
   import CategoryPicker from '../components/CategoryPicker.svelte';
   import { logError, reportError } from '../lib/notices.svelte';
   import { untrack } from 'svelte';
-  import { api, errorMessage, imageUrl, type Chapter, type ChapterProgress, type Manga, type MangaState } from '../lib/api';
+  import { SvelteSet } from 'svelte/reactivity';
+  import {
+    api,
+    errorMessage,
+    imageUrl,
+    onDownloadProgress,
+    onDownloadsChanged,
+    type Chapter,
+    type ChapterProgress,
+    type Download,
+    type Manga,
+    type MangaState,
+  } from '../lib/api';
   import { chapterLabel, chaptersFor, resumeLabel } from '../lib/chapters';
   import { href, upFromTitle } from '../lib/router.svelte';
   import ErrorNotice from '../components/ErrorNotice.svelte';
@@ -31,21 +43,29 @@
     Object.fromEntries((saved?.progress ?? []).map((p) => [p.chapter_id, p])) as Record<string, ChapterProgress>,
   );
   let inLibrary = $derived(saved?.entry?.in_library ?? false);
+  let shown = $derived(chapters ? (newestFirst ? [...chapters].reverse() : chapters) : []);
 
   async function loadSaved() {
+    const [s, m] = [source, manga];
     try {
-      saved = await api.mangaState(source, manga);
+      const state = await api.mangaState(s, m);
+      if (s !== source || m !== manga) return;
+      saved = state;
+      // Until the source answers (or if it can't), show what it said last time.
+      if (!details && state.details) details = state.details;
     } catch (e) {
       logError('loading library state', e);
     }
   }
 
   async function loadDetails() {
+    const [s, m] = [source, manga];
     detailsError = null;
     try {
-      details = await api.mangaDetails(source, manga);
+      const fresh = await api.mangaDetails(s, m);
+      if (s === source && m === manga) details = fresh;
     } catch (e) {
-      detailsError = e;
+      if (s === source && m === manga) detailsError = e;
     }
   }
 
@@ -79,9 +99,123 @@
     details = null;
     chapters = null;
     saved = null;
+    downloads = {};
     coverFailed = false;
-    untrack(loadAll);
+    selecting = false;
+    untrack(() => {
+      selected.clear();
+      loadAll();
+      loadDownloads();
+    });
   });
+
+  // ---- downloads ----
+  /** By chapter id: downloaded, queued or failed. */
+  let downloads = $state<Record<string, Download>>({});
+  let downloadedIds = $derived(Object.values(downloads).filter((d) => d.state === 'done').map((d) => d.chapter_id));
+
+  async function loadDownloads() {
+    const [s, m] = [source, manga];
+    try {
+      const list = await api.titleDownloads(s, m);
+      if (s === source && m === manga) downloads = Object.fromEntries(list.map((d) => [d.chapter_id, d]));
+    } catch (e) {
+      logError('loading downloads', e);
+    }
+  }
+
+  $effect(() => {
+    const off = [
+      onDownloadsChanged(() => loadDownloads()),
+      onDownloadProgress((p) => {
+        const d = p.source_id === source && p.manga_id === manga ? downloads[p.chapter_id] : undefined;
+        if (d) {
+          d.saved = p.saved;
+          d.pages = p.pages;
+        }
+      }),
+    ];
+    return () => off.forEach((u) => u.then((f) => f()));
+  });
+
+  /** Of `ids`, the ones not downloaded or waiting (failed ones are tried again). */
+  const toDownload = (ids: string[]) => ids.filter((id) => !downloads[id] || downloads[id].state === 'failed');
+
+  async function download(ids: string[]) {
+    if (!ids.length) return;
+    const title = details?.titles[0] ?? saved?.entry?.title ?? '';
+    try {
+      await api.downloadChapters(source, manga, ids, title, details?.image ?? saved?.entry?.cover ?? '');
+    } catch (e) {
+      reportError("Couldn't queue the download", e);
+    }
+    await loadDownloads();
+  }
+
+  /** Deletes downloads (or cancels them): these chapters, or all of the title's. */
+  async function removeDownloads(ids: string[] | null) {
+    try {
+      await api.removeDownloads(source, manga, ids);
+    } catch (e) {
+      reportError("Couldn't delete the downloads", e);
+    }
+    await loadDownloads();
+  }
+
+  // The Download menu.
+  let menu = $state<HTMLDetailsElement>();
+  let confirmDelete = $state(false);
+  let unreadIds = $derived((chapters ?? []).filter((c) => !progress[c.id]?.read).map((c) => c.id));
+  function fromMenu(f: () => unknown) {
+    if (menu) menu.open = false;
+    confirmDelete = false;
+    f();
+  }
+  function closeMenu(e: MouseEvent) {
+    if (menu?.open && !menu.contains(e.target as Node)) {
+      menu.open = false;
+      confirmDelete = false;
+    }
+  }
+
+  // ---- choosing chapters ----
+  let selecting = $state(false);
+  const selected = new SvelteSet<string>();
+  /** Where a shift-click's range starts. */
+  let anchor: string | null = null;
+  let selectedIds = $derived(shown.filter((c) => selected.has(c.id)).map((c) => c.id));
+
+  function startSelecting() {
+    selected.clear();
+    anchor = null;
+    selecting = true;
+  }
+
+  function pick(c: Chapter, e: MouseEvent) {
+    const from = anchor ? shown.findIndex((x) => x.id === anchor) : -1;
+    if (e.shiftKey && from >= 0) {
+      const to = shown.findIndex((x) => x.id === c.id);
+      for (const x of shown.slice(Math.min(from, to), Math.max(from, to) + 1)) selected.add(x.id);
+    } else if (selected.has(c.id)) {
+      selected.delete(c.id);
+    } else {
+      selected.add(c.id);
+    }
+    anchor = c.id;
+  }
+
+  function selectAll() {
+    if (selected.size === shown.length) selected.clear();
+    else for (const c of shown) selected.add(c.id);
+  }
+
+  /** Runs an action on the chosen chapters and stops choosing. */
+  async function onSelected(f: (ids: string[]) => Promise<unknown>) {
+    const ids = selectedIds;
+    selecting = false;
+    selected.clear();
+    await f(ids);
+  }
 
   async function toggleLibrary() {
     if (!details) return;
@@ -138,9 +272,26 @@
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { dateStyle: 'medium' });
   }
-
-  let shown = $derived(chapters ? (newestFirst ? [...chapters].reverse() : chapters) : []);
 </script>
+
+<svelte:window onclick={closeMenu} />
+
+{#snippet row(c: Chapter, p: ChapterProgress | undefined, d: Download | undefined)}
+  <span class="name">{chapterLabel(c)}</span>
+  {#if p && (!p.read || p.rereading) && p.pages > 0 && p.page > 0}
+    <span class="where small">p. {p.page + 1}/{p.pages}</span>
+  {/if}
+  {#if d?.state === 'done'}
+    <span class="dl done small">Downloaded</span>
+  {:else if d?.state === 'failed'}
+    <span class="dl failed small" title={d.error ?? ''}>{d.cloudflare ? 'Download needs a Cloudflare check' : "Download failed"}</span>
+  {:else if d}
+    <span class="dl small">{d.pages ? `Downloading ${d.saved}/${d.pages}` : 'Queued'}</span>
+  {/if}
+  <span class="muted small meta">
+    {[c.group, formatDate(c.published), c.language].filter(Boolean).join(' · ')}
+  </span>
+{/snippet}
 
 <div class="page">
   <div class="page-header">
@@ -152,8 +303,9 @@
   <div class="info">
   {#if detailsError}
     <ErrorNotice error={detailsError} {source} onretry={() => { loadDetails(); loadChapters(true); }} />
-  {:else if !details}
-    <Spinner />
+  {/if}
+  {#if !details}
+    {#if !detailsError}<Spinner />{/if}
   {:else}
     <div class="hero">
       <div class="cover">
@@ -217,13 +369,53 @@
   <section class="chapters">
     <div class="chapters-head">
       <h2>Chapters{chapters ? ` (${chapters.length})` : ''}</h2>
-      {#if chapters?.length}
+      {#if chapters?.length && selecting}
+        <span class="muted small" aria-live="polite">{selected.size} selected</span>
+        <button class="btn small ghost" onclick={selectAll}>{selected.size === shown.length ? 'Select none' : 'Select all'}</button>
+        <button class="btn small" disabled={!toDownload(selectedIds).length} onclick={() => onSelected((ids) => download(toDownload(ids)))}>Download</button>
+        <button
+          class="btn small ghost"
+          disabled={!selectedIds.some((id) => downloads[id])}
+          onclick={() => onSelected((ids) => removeDownloads(ids.filter((id) => downloads[id])))}>Delete downloads</button
+        >
+        <button class="btn small ghost" disabled={!selected.size} onclick={() => onSelected((ids) => setRead(ids, true))}>Mark read</button>
+        <button class="btn small ghost" disabled={!selected.size} onclick={() => onSelected((ids) => setRead(ids, false))}>Mark unread</button>
+        <button class="btn small ghost" onclick={() => (selecting = false)}>Done</button>
+      {:else if chapters?.length}
         <button class="btn small ghost" onclick={() => settings.set('chapterOrder', newestFirst ? 'oldest' : 'newest')}>
           {newestFirst ? 'Newest first' : 'Oldest first'}
         </button>
         <button class="btn small ghost" onclick={() => setRead(chapters!.map((c) => c.id), !allRead)}>
           {allRead ? 'Mark all unread' : 'Mark all read'}
         </button>
+        <button class="btn small ghost" onclick={startSelecting}>Select</button>
+        <details class="menu" bind:this={menu}>
+          <summary class="btn small ghost">Download</summary>
+          <div class="menu-items">
+            <button class="btn small ghost" disabled={!toDownload(unreadIds).length} onclick={() => fromMenu(() => download(toDownload(unreadIds)))}>
+              Unread chapters ({toDownload(unreadIds).length})
+            </button>
+            <button
+              class="btn small ghost"
+              disabled={!toDownload(chapters.map((c) => c.id)).length}
+              onclick={() => fromMenu(() => download(toDownload(chapters!.map((c) => c.id))))}
+            >
+              All chapters ({toDownload(chapters.map((c) => c.id)).length})
+            </button>
+            <button class="btn small ghost" onclick={() => fromMenu(startSelecting)}>Choose chapters…</button>
+            {#if Object.keys(downloads).length}
+              <button
+                class="btn small ghost"
+                class:danger={confirmDelete}
+                onclick={() => (confirmDelete ? fromMenu(() => removeDownloads(null)) : (confirmDelete = true))}
+              >
+                {confirmDelete
+                  ? `Delete ${Object.keys(downloads).length} download${Object.keys(downloads).length === 1 ? '' : 's'}?`
+                  : `Delete downloads (${downloadedIds.length} downloaded)`}
+              </button>
+            {/if}
+          </div>
+        </details>
         <button class="btn small ghost" onclick={() => loadChapters(true).then(loadSaved)}>Refresh</button>
       {/if}
     </div>
@@ -245,20 +437,47 @@
       <ul>
         {#each shown as c (c.id)}
           {@const p = progress[c.id]}
-          <li class:read={p?.read}>
-            <a href={href(['read', source, manga, c.id])}>
-              <span class="name">{chapterLabel(c)}</span>
-              {#if p && (!p.read || p.rereading) && p.pages > 0 && p.page > 0}
-                <span class="where small">p. {p.page + 1}/{p.pages}</span>
+          {@const d = downloads[c.id]}
+          <li class:read={p?.read} class:picked={selecting && selected.has(c.id)}>
+            {#if selecting}
+              <button class="row-main pick" role="checkbox" aria-checked={selected.has(c.id)} onclick={(e) => pick(c, e)}>
+                <span class="box" aria-hidden="true">{selected.has(c.id) ? '✓' : ''}</span>
+                {@render row(c, p, d)}
+              </button>
+            {:else}
+              <a class="row-main" href={href(['read', source, manga, c.id])}>
+                {@render row(c, p, d)}
+              </a>
+            {/if}
+            <span class="row-actions" class:hidden={selecting}>
+              <!-- Shown over the end of the row on hover (or focus), so they
+                   take no room; always shown, in line, on touch screens. -->
+              <span class="extra">
+              {#if d?.state === 'done'}
+                <button class="btn small ghost icon" title="Delete download" aria-label="Delete the download of {chapterLabel(c)}" onclick={() => removeDownloads([c.id])}>✕</button>
+              {:else if d?.state === 'queued'}
+                <button class="btn small ghost icon" title="Cancel download" aria-label="Cancel the download of {chapterLabel(c)}" onclick={() => removeDownloads([c.id])}>✕</button>
+              {:else}
+                <button
+                  class="btn small ghost icon"
+                  title={d ? 'Try the download again' : 'Download'}
+                  aria-label="{d ? 'Retry the download of' : 'Download'} {chapterLabel(c)}"
+                  onclick={() => download([c.id])}>{d ? '↻' : '↓'}</button
+                >
               {/if}
-              <span class="muted small meta">
-                {[c.group, formatDate(c.published), c.language].filter(Boolean).join(' · ')}
+              <!-- On read chapters it's only a placeholder, so touch screens'
+                   rows line up. -->
+              <button
+                class="btn small ghost up-to"
+                class:gone={p?.read}
+                disabled={p?.read}
+                aria-hidden={p?.read}
+                tabindex={p?.read ? -1 : undefined}
+                title="Mark this and earlier chapters read"
+                aria-label="Mark {chapterLabel(c)} and earlier chapters read"
+                onclick={() => readUpTo(c)}>↧<span class="label"> Read up to here</span></button
+              >
               </span>
-            </a>
-            <span class="row-actions">
-              {#if !p?.read}
-                <button class="btn small ghost" title="Mark this and earlier chapters read" onclick={() => readUpTo(c)}>↧ Read up to here</button>
-              {/if}
               <button
                 class="btn small ghost mark"
                 title={p?.read ? 'Mark unread' : 'Mark read'}
@@ -356,10 +575,15 @@
     gap: 8px;
     margin-bottom: 10px;
   }
+  .chapters-head {
+    flex-wrap: wrap;
+  }
   .chapters-head h2 {
     flex: 1;
   }
   ul {
+    /* The ✓ (and icon buttons') width. */
+    --mark: 2.2rem;
     list-style: none;
     margin: 0;
     padding: 0;
@@ -370,14 +594,16 @@
   li {
     display: flex;
     align-items: center;
+    position: relative;
   }
   li + li {
     border-top: 1px solid var(--border);
   }
-  li:hover {
+  li:hover,
+  li:focus-within {
     background: var(--surface-2);
   }
-  li a {
+  .row-main {
     flex: 1;
     min-width: 0;
     display: flex;
@@ -399,21 +625,129 @@
     color: var(--accent);
     white-space: nowrap;
   }
+  .pick {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    text-align: left;
+    cursor: pointer;
+    align-items: center;
+  }
+  .box {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    display: grid;
+    place-items: center;
+    font-size: 0.75rem;
+    color: var(--accent);
+  }
+  li.picked {
+    background: var(--surface-2);
+  }
+  li.picked .box {
+    border-color: var(--accent);
+  }
+  .dl {
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .dl.done {
+    color: var(--accent);
+  }
+  .dl.failed {
+    color: var(--danger);
+  }
+  .hidden {
+    display: none;
+  }
+  .menu {
+    position: relative;
+  }
+  .menu summary {
+    list-style: none;
+  }
+  .menu summary::-webkit-details-marker {
+    display: none;
+  }
+  .menu-items {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 220px;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .menu-items .btn {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .danger {
+    color: var(--danger);
+  }
   li.read .name {
     color: var(--muted);
   }
   .row-actions {
     display: flex;
+    align-items: center;
     gap: 2px;
     padding-right: 8px;
   }
-  .row-actions .btn:not(.mark) {
+  /* Over the end of the row (the date), left of the ✓, while the row is
+     hovered or has focus. */
+  .extra {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: calc(var(--mark) + 8px);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-left: 28px;
+    background: linear-gradient(to right, transparent, var(--surface-2) 24px);
+    opacity: 0;
+    pointer-events: none;
+  }
+  li:hover .extra,
+  li:focus-within .extra {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .gone {
+    display: none;
+  }
+  /* Touch: no hover, so the buttons stay in the row, as icons. */
+  :global(html[data-input='touch']) .extra {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+    background: none;
+    padding-left: 0;
+  }
+  :global(html[data-input='touch']) .up-to .label {
+    display: none;
+  }
+  :global(html[data-input='touch']) .gone {
+    display: inline-flex;
     visibility: hidden;
   }
-  li:hover .row-actions .btn,
-  .row-actions .btn:focus-visible,
-  :global(html[data-input='touch']) .row-actions .btn {
-    visibility: visible;
+  .icon,
+  :global(html[data-input='touch']) .up-to,
+  .mark {
+    width: var(--mark);
+    padding-inline: 0;
+    justify-content: center;
   }
   .mark {
     color: var(--muted);

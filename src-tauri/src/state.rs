@@ -18,7 +18,10 @@ use screentone_core::{
 };
 use tokio::sync::{OnceCell, Semaphore};
 
-use crate::error::{AppError, AppResult};
+use crate::{
+    downloads::Downloads,
+    error::{AppError, AppResult},
+};
 
 /// Page and cover cache size.
 const IMAGE_CACHE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -31,6 +34,7 @@ pub struct AppState {
     pub images: ImageCache,
     /// Library, progress and extension state.
     pub library: Arc<Library>,
+    pub downloads: Downloads,
     /// Held while an update check runs.
     pub update_lock: tokio::sync::Mutex<()>,
     /// Held while trackers sync.
@@ -72,6 +76,7 @@ impl AppState {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         Ok(Self {
+            downloads: Downloads::new(&library, data_dir),
             http,
             store: SourceStore::open(data_dir.join("sources"))?,
             images: ImageCache::open(cache_dir.join("images"), IMAGE_CACHE_BYTES)?,

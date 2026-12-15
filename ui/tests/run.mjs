@@ -86,6 +86,11 @@ async function open(route, options = {}) {
     if (url.host !== 'mock.test') return req.continue();
     const p = decodeURIComponent(url.pathname.split('/').slice(2).join('/'));
     const [kind, , b64] = p.split('/');
+    if (kind === 'd') {
+      // A downloaded page: `d/<base64url JSON [source, manga, chapter, index]>`.
+      const [, , chapter, i] = JSON.parse(Buffer.from(p.split('/')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
+      return setTimeout(() => req.respond({ status: 200, contentType: 'image/svg+xml', body: svg(800, 2400, `saved ${chapter} ${i}`) }), 10);
+    }
     if (kind !== 'i') return req.respond({ status: 404, body: 'no icon' });
     const real = new URL(Buffer.from(b64.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
     // Page 3 of chapter 2 fails until it's retried.
@@ -344,7 +349,7 @@ await scenario('settings page', async () => {
   const d = await page.evaluate(() => window.__fake.defaults());
   check('defaults saved', d.mode === 'strip' && d.direction === 'ltr' && d.chapterOrder === 'oldest', JSON.stringify(d));
   check('one mode checked', (await page.$$('[data-setting="mode"] input:checked')).length === 1);
-  check('storage moved here', (await text(page, '.line span'))[0]?.startsWith('Image cache'));
+  check('storage moved here', (await text(page, '[data-section="storage"] .line span'))[0]?.startsWith('Image cache'));
   await until(async () => (await text(page, 'section.about .line')).length);
   check('About shows the version', (await text(page, 'section.about .line'))[0].includes('0.1.0'));
   await clickText(page, 'section.about .btn', 'Project page');
@@ -635,7 +640,7 @@ await scenario('touch', async () => {
   const m = await open('manga/Mock/m1');
   await m.setViewport({ width: 1280, height: 860, hasTouch: true });
   await until(async () => (await m.$$('.chapters li')).length);
-  const vis = () => m.$eval('.chapters li .row-actions .btn', (b) => getComputedStyle(b).visibility);
+  const vis = () => m.$eval('.chapters li .row-actions .extra', (b) => (getComputedStyle(b).opacity === '0' ? 'hidden' : 'visible'));
   await m.mouse.move(5, 5);
   await sleep(50);
   check('with a mouse, row buttons wait for hover', (await vis()) === 'hidden');
@@ -1101,7 +1106,7 @@ await scenario('resume and progress', async () => {
   for (const r of await m.$$('.chapters li')) {
     if ((await name(r)) === 'Chapter 3') {
       await r.hover();
-      await (await r.$('.row-actions .btn:not(.mark)')).click();
+      await (await r.$('.row-actions [title="Mark this and earlier chapters read"]')).click();
     }
   }
   await sleep(300);
@@ -1166,6 +1171,137 @@ await scenario('re-reading a chapter', async () => {
   await sleep(300);
   check('a read chapter otherwise opens at the start', (await text(other, '.bar .small'))[0] === 'Page 1 / 30', (await text(other, '.bar .small'))[0]);
   await other.close();
+});
+
+await scenario('downloads on the title page', async () => {
+  const page = await open('manga/Mock/m1', { setup: [['save', 'm1'], ['progress', 'm1', 'c1', 29, 30]], holdDownloads: true });
+  await until(async () => (await text(page, '.chapters li')).length === 5);
+  const status = async () => Object.fromEntries(await page.$$eval('.chapters li', (rows) => rows.map((r) => [r.querySelector('.name').textContent, r.querySelector('.dl')?.textContent.trim() ?? ''])));
+  // Read and unread rows have different buttons; their columns still line up.
+  const edges = () => page.$$eval('.chapters .meta', (els) => els.map((e) => Math.round(e.getBoundingClientRect().right)));
+  check('read and unread rows line up', new Set(await edges()).size === 1, (await edges()).join());
+  await page.click('.menu summary');
+  const items = await text(page, '.menu-items .btn');
+  check('the menu offers unread and all chapters', items[0] === 'Unread chapters (4)' && items[1] === 'All chapters (5)', items.join('|'));
+  await clickText(page, '.menu-items .btn', 'Unread chapters');
+  const queued = await until(async () => (await calls(page, 'download_chapters'))[0]);
+  check('it queues the unread chapters', queued?.chapters.join() === 'c2,c3,c4,c5' && queued.title === 'Manga m1', JSON.stringify(queued));
+  check('the menu closes', !(await page.$eval('.menu', (m) => m.open)));
+  await until(async () => (await status())['Chapter 2'] === 'Queued');
+  let st = await status();
+  check('queued chapters say so', st['Chapter 1'] === '' && ['Chapter 2', 'Chapter 3', 'Chapter 4', 'Chapter 5'].every((c) => st[c] === 'Queued'), JSON.stringify(st));
+  await page.evaluate(() => window.__fake.releaseDownloads());
+  await until(async () => (await status())['Chapter 2'].startsWith('Downloading'), 2000);
+  st = await status();
+  check('the one downloading shows its pages', /^Downloading \d+\/30$/.test(st['Chapter 2']), st['Chapter 2']);
+  await until(async () => Object.values(await status()).filter((x) => x === 'Downloaded').length === 4, 5000);
+  check('then they are downloaded', Object.values(await status()).filter((x) => x === 'Downloaded').length === 4, JSON.stringify(await status()));
+  check('downloaded rows line up too', new Set(await edges()).size === 1, (await edges()).join());
+  await (await page.$$('.chapters li'))[3].hover();
+  await sleep(100);
+  await shot(page, 'chapter-rows');
+
+  await page.click('[aria-label="Delete the download of Chapter 2"]');
+  await until(async () => (await status())['Chapter 2'] === '');
+  check('a download can be deleted from its row', JSON.stringify((await calls(page, 'remove_downloads'))[0]) === JSON.stringify({ source: 'Mock', manga: 'm1', chapters: ['c2'] }), JSON.stringify(await calls(page, 'remove_downloads')));
+  await page.click('[aria-label="Download Chapter 1"]');
+  await until(async () => (await status())['Chapter 1'] === 'Downloaded', 5000);
+  check('and one chapter downloaded from its row', (await status())['Chapter 1'] === 'Downloaded');
+
+  // Deleting them all asks first.
+  await page.click('.menu summary');
+  await clickText(page, '.menu-items .btn', 'Delete downloads');
+  check('deleting all asks first', (await text(page, '.menu-items .btn.danger'))[0] === 'Delete 4 downloads?', (await text(page, '.menu-items .btn')).join('|'));
+  await clickText(page, '.menu-items .btn', 'Delete 4 downloads?');
+  await until(async () => Object.values(await status()).every((x) => x === ''));
+  check('then deletes them', (await calls(page, 'remove_downloads')).at(-1)?.chapters === null);
+
+  // Choosing chapters: a click, then a shift-click picks the range.
+  await clickText(page, '.chapters-head .btn', 'Select');
+  await until(async () => (await page.$$('.chapters .pick')).length === 5);
+  const pickRow = (name) => page.$$eval('.chapters li', (rows, n) => rows.findIndex((r) => r.querySelector('.name').textContent === n), name);
+  const rows = await page.$$('.chapters .pick');
+  await rows[await pickRow('Chapter 2')].click();
+  await page.keyboard.down('Shift');
+  await rows[await pickRow('Chapter 4')].click();
+  await page.keyboard.up('Shift');
+  check('shift-click selects the range', (await text(page, '.chapters-head .muted'))[0] === '3 selected', (await text(page, '.chapters-head .muted'))[0]);
+  check('picked rows are marked', (await page.$$('.chapters li.picked')).length === 3);
+  await clickText(page, '.chapters-head .btn', 'Download');
+  const chosen = await until(async () => (await calls(page, 'download_chapters')).at(-1)?.chapters.length === 3 && (await calls(page, 'download_chapters')).at(-1));
+  check('the chosen chapters are downloaded', [...chosen.chapters].sort().join() === 'c2,c3,c4', JSON.stringify(chosen));
+  check('choosing ends after an action', (await page.$$('.chapters .pick')).length === 0);
+  await clickText(page, '.chapters-head .btn', 'Select');
+  await until(async () => (await page.$$('.chapters .pick')).length === 5);
+  await (await page.$$('.chapters .pick'))[await pickRow('Chapter 5')].click();
+  await clickText(page, '.chapters-head .btn', 'Mark read');
+  const marked = await until(async () => (await calls(page, 'set_read')).at(-1));
+  check('chosen chapters can be marked read', marked?.chapters.join() === 'c5' && marked.read === true, JSON.stringify(marked));
+  await page.close();
+});
+
+await scenario('kept title details', async () => {
+  // A slow source: the details kept last time show until it answers.
+  let page = await open('manga/Mock/m1', { setup: [['save', 'm1'], ['keptDetails', 'm1', 'Kept title']], detailsDelay: 1500 });
+  await until(async () => (await text(page, 'h1'))[0] === 'Kept title', 1000);
+  check('kept details show while the source answers', (await text(page, 'h1'))[0] === 'Kept title', (await text(page, 'h1')).join());
+  await until(async () => (await text(page, 'h1'))[0] === 'Manga m1', 5000);
+  check('then the fresh ones replace them', (await text(page, 'h1'))[0] === 'Manga m1', (await text(page, 'h1')).join());
+  await page.close();
+  // A source asking for a Cloudflare check: the check shows, the kept details stay.
+  page = await open('manga/Mock/m1', {
+    setup: [['save', 'm1'], ['keptDetails', 'm1', 'Kept title'], ['fail', 'manga_details', { kind: 'cloudflare', message: 'Cloudflare challenge', url: 'https://mock.test' }]],
+  });
+  await until(async () => (await text(page, '.notice')).length && (await text(page, 'h1')).length);
+  check('a failure keeps the kept details', (await text(page, 'h1'))[0] === 'Kept title' && (await text(page, '.notice strong'))[0]?.includes('Cloudflare'), (await text(page, '.notice, h1')).join('|'));
+  await page.close();
+});
+
+await scenario('reading a downloaded chapter', async () => {
+  const page = await open('read/Mock/m1/c2', { setup: [['save', 'm1'], ['downloaded', 'm1', 'c2']], noFailures: true });
+  await until(async () => (await page.$$('.reader img')).length);
+  const src = await page.$eval('.reader img', (i) => i.getAttribute('src'));
+  check('its pages come from the download', decodeURIComponent(src).includes('/img/d/'), src);
+  const loaded = await until(() => page.$eval('.reader img', (i) => i.complete && i.naturalWidth > 0));
+  check('and load', loaded);
+  await page.close();
+});
+
+await scenario('downloads in Settings', async () => {
+  const page = await open('settings', { setup: [['save', 'm1'], ['queue', 'm1', 'c2', 'c3', 'c4']], holdDownloads: true, downloadFails: { c4: 'cloudflare' } });
+  const section = '[data-section="downloads"]';
+  await until(async () => (await text(page, `${section} .queue li`)).length === 3);
+  const line = async () => (await text(page, `${section} [data-setting="queue"] > span`))[0];
+  check('the queue is listed', (await line()) === '3 chapters waiting', await line());
+  check('waiting chapters say so', (await text(page, `${section} .status`)).every((t) => t === 'Waiting'), (await text(page, `${section} .status`)).join());
+  check('the folder is shown', (await text(page, `${section} code`))[0] === '/data/downloads');
+
+  await clickText(page, `${section} .queue li .btn`, 'Cancel');
+  await until(async () => (await text(page, `${section} .queue li`)).length === 2);
+  check('a download can be cancelled', (await calls(page, 'remove_downloads'))[0]?.chapters.join() === 'c2');
+
+  await clickText(page, `${section} .btn`, 'Pause');
+  await until(async () => (await line())?.includes('paused'));
+  check('pausing', (await calls(page, 'pause_downloads'))[0]?.paused === true && (await line()) === '2 chapters waiting · paused', await line());
+  await page.evaluate(() => window.__fake.releaseDownloads());
+  await sleep(200);
+  check('nothing moves while paused', (await text(page, `${section} .status`)).every((t) => t === 'Paused'), (await text(page, `${section} .status`)).join());
+  await clickText(page, `${section} .btn`, 'Resume');
+  await until(async () => (await line()) === 'Nothing waiting · 1 failed', 5000);
+  check('one finishes, one fails', (await line()) === 'Nothing waiting · 1 failed', await line());
+  check('a Cloudflare failure offers the check', (await text(page, `${section} .queue .error`))[0] === 'The source needs a Cloudflare check.' && (await text(page, `${section} .queue .btn`)).includes('Open the check'), (await text(page, `${section} .queue li`)).join('|'));
+  await clickText(page, `${section} .btn`, 'Retry failed');
+  await until(async () => (await line()) === 'Nothing waiting to download.', 5000);
+  check('retrying downloads it', (await line()) === 'Nothing waiting to download.', await line());
+  check('the size is shown', /^Downloads take up [\d.]+ MB\.$/.test((await text(page, `${section} .path .muted`))[0]), (await text(page, `${section} .path .muted`))[0]);
+
+  await clickText(page, `${section} .btn`, 'Change…');
+  await until(async () => (await text(page, `${section} code`))[0] === '/media/manga');
+  check('the folder can be changed', (await text(page, `${section} .path > span`))[0] === 'Downloads folder (your choice)');
+  await clickText(page, `${section} .btn`, 'Use the default');
+  await until(async () => (await text(page, `${section} code`))[0] === '/data/downloads');
+  check('and set back to the default', (await calls(page, 'reset_downloads_dir')).length === 1);
+  await page.close();
 });
 
 await scenario('updates', async () => {

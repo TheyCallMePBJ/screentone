@@ -772,3 +772,133 @@ fn upgrading_fills_in_chapter_dates() {
         .unwrap();
     assert_eq!(dates, [Some(1_767_225_600_000), None]);
 }
+
+#[test]
+fn downloads_queue_in_reading_order_with_safe_unique_folders() {
+    let l = lib();
+    l.remember("S", "m", "Solo Leveling: Ragnarok", "").unwrap();
+    let mut list = vec![ch("1", 1.0), ch("2", 2.0), ch("2b", 2.0), ch("3", 3.0)];
+    list[3].name = "The End?".into();
+    list[1].volume = Some(1.0);
+    l.sync_chapters("S", "m", &list).unwrap();
+    let all = |l: &Library| l.downloads_of("S", "m").unwrap();
+
+    // Asked for out of order, and with a chapter it doesn't know.
+    let ids = ["3", "2b", "1", "2", "nope"].map(String::from);
+    assert_eq!(l.queue_downloads("S", "m", &ids).unwrap(), 4);
+    let dirs: Vec<_> = all(&l).into_iter().map(|d| d.dir).collect();
+    assert_eq!(
+        dirs,
+        [
+            "S/Solo Leveling_ Ragnarok/Chapter 1",
+            "S/Solo Leveling_ Ragnarok/Vol. 1 Chapter 2",
+            "S/Solo Leveling_ Ragnarok/Chapter 2",
+            "S/Solo Leveling_ Ragnarok/Chapter 3 - The End_",
+        ]
+    );
+    // Queued again: nothing changes.
+    assert_eq!(l.queue_downloads("S", "m", &ids).unwrap(), 0);
+
+    // The queue hands them out in order, per source.
+    assert_eq!(l.download_sources().unwrap(), ["S"]);
+    assert_eq!(l.next_download("S").unwrap().unwrap().chapter_id, "1");
+    assert!(l.next_download("T").unwrap().is_none());
+    assert!(l.download_progress("S", "m", "1", 3, 10).unwrap());
+    let d = l.download("S", "m", "1").unwrap().unwrap();
+    assert_eq!((d.saved, d.pages, d.state), (3, 10, DownloadState::Queued));
+    assert!(l.finish_download("S", "m", "1", 10, 1234).unwrap());
+    assert_eq!(l.next_download("S").unwrap().unwrap().chapter_id, "2");
+    let d = l.download("S", "m", "1").unwrap().unwrap();
+    assert_eq!((d.saved, d.bytes, d.state), (10, 1234, DownloadState::Done));
+    // A finished download isn't in progress any more.
+    assert!(!l.download_progress("S", "m", "1", 0, 0).unwrap());
+
+    // Failing keeps it listed in the queue, with why; retrying requeues it.
+    l.fail_download("S", "m", "2", "it broke", true).unwrap();
+    let q = l.download_queue().unwrap();
+    assert_eq!(q.len(), 3);
+    assert_eq!(q[0].title, "Solo Leveling: Ragnarok");
+    assert_eq!(q[0].chapter.id, "2");
+    assert_eq!(q[0].download.state, DownloadState::Failed);
+    assert_eq!(q[0].download.error.as_deref(), Some("it broke"));
+    assert!(q[0].download.cloudflare);
+    assert_eq!(l.next_download("S").unwrap().unwrap().chapter_id, "2b");
+    assert_eq!(l.retry_failed_downloads().unwrap(), 1);
+    let d = l.download("S", "m", "2").unwrap().unwrap();
+    assert_eq!(
+        (d.state, d.error, d.cloudflare),
+        (DownloadState::Queued, None, false)
+    );
+    // Failing one again and queueing it by hand works too.
+    l.fail_download("S", "m", "2", "again", false).unwrap();
+    assert_eq!(l.queue_downloads("S", "m", &["2".into()]).unwrap(), 1);
+
+    // Removing (cancelling) hands back the folders to delete; a cancelled
+    // download can't be finished.
+    let gone = l.remove_downloads("S", "m", Some(&["2b".into()])).unwrap();
+    assert_eq!(gone, ["S/Solo Leveling_ Ragnarok/Chapter 2"]);
+    assert!(!l.finish_download("S", "m", "2b", 1, 1).unwrap());
+    // Its folder name is free again.
+    l.queue_downloads("S", "m", &["2b".into()]).unwrap();
+    assert_eq!(
+        l.download("S", "m", "2b").unwrap().unwrap().dir,
+        "S/Solo Leveling_ Ragnarok/Chapter 2"
+    );
+    assert_eq!(l.remove_downloads("S", "m", None).unwrap().len(), 4);
+    assert!(all(&l).is_empty());
+    assert!(l.download_sources().unwrap().is_empty());
+}
+
+#[test]
+fn download_folders_differ_in_more_than_case() {
+    let l = lib();
+    for m in ["a", "b"] {
+        l.remember("S", m, "Same", "").unwrap();
+        l.sync_chapters("S", m, &[ch("1", 1.0)]).unwrap();
+    }
+    l.remember("S", "b", "SAME", "").unwrap();
+    l.queue_downloads("S", "a", &["1".into()]).unwrap();
+    l.queue_downloads("S", "b", &["1".into()]).unwrap();
+    assert_eq!(
+        l.download("S", "a", "1").unwrap().unwrap().dir,
+        "S/Same/Chapter 1"
+    );
+    assert_eq!(
+        l.download("S", "b", "1").unwrap().unwrap().dir,
+        "S/SAME/Chapter 1 (2)"
+    );
+    // A title with no name yet uses its id.
+    l.remember("S", "c", "", "").unwrap();
+    l.sync_chapters("S", "c", &[ch("1", 1.5)]).unwrap();
+    l.queue_downloads("S", "c", &["1".into()]).unwrap();
+    assert_eq!(
+        l.download("S", "c", "1").unwrap().unwrap().dir,
+        "S/c/Chapter 1.5"
+    );
+}
+
+#[test]
+fn known_titles_keep_their_details() {
+    let l = lib();
+    let details = Manga {
+        id: "m".into(),
+        titles: vec!["Title".into(), "Alt".into()],
+        image: "https://cdn/cover.png".into(),
+        author: Some("A".into()),
+        artist: None,
+        description: "About it".into(),
+        status: "Ongoing".into(),
+        adult: false,
+        rating: Some(4.5),
+        banner: None,
+        covers: Vec::new(),
+        tags: Vec::new(),
+    };
+    // Browsed, not known: nothing is kept.
+    l.save_details("S", "m", &details).unwrap();
+    assert!(l.saved_details("S", "m").unwrap().is_none());
+    l.remember("S", "m", "Title", "").unwrap();
+    assert!(l.saved_details("S", "m").unwrap().is_none());
+    l.save_details("S", "m", &details).unwrap();
+    assert_eq!(l.saved_details("S", "m").unwrap(), Some(details));
+}
