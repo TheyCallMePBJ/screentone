@@ -46,6 +46,9 @@ pub struct ChapterProgress {
     /// Page count when last read (0 if unknown).
     pub pages: u32,
     pub read: bool,
+    /// An already-read chapter that's being read again and isn't finished
+    /// yet; it opens where it was left, and the title continues from it.
+    pub rereading: bool,
     pub updated_at: i64,
 }
 
@@ -432,7 +435,7 @@ impl Library {
     pub fn progress(&self, source: &str, manga: &str) -> Result<Vec<ChapterProgress>> {
         let db = self.db();
         let mut stmt = db.prepare_cached(
-            "SELECT chapter_id, page, pages, read, updated_at FROM progress
+            "SELECT chapter_id, page, pages, read, updated_at, rereading FROM progress
              WHERE source_id = ?1 AND manga_id = ?2",
         )?;
         let rows = stmt.query_map(params![source, manga], progress_row)?;
@@ -442,6 +445,9 @@ impl Library {
     /// Saves the reading position in a chapter. Reaching the last page marks
     /// it read; going back to an earlier page doesn't unmark it. Returns true
     /// if this call marked the chapter read.
+    ///
+    /// `rereading` says the chapter was already read when the reader opened
+    /// it. Until it's finished again, it's where the title continues from.
     pub fn save_progress(
         &self,
         source: &str,
@@ -449,6 +455,7 @@ impl Library {
         chapter: &str,
         page: u32,
         pages: u32,
+        rereading: bool,
     ) -> Result<bool> {
         let finished = pages > 0 && page + 1 >= pages;
         let now = now_ms();
@@ -463,11 +470,12 @@ impl Library {
             .optional()?
             .unwrap_or(false);
         tx.execute(
-            "INSERT INTO progress (source_id, manga_id, chapter_id, page, pages, read, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO progress (source_id, manga_id, chapter_id, page, pages, read, updated_at, rereading)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)
              ON CONFLICT DO UPDATE SET page = excluded.page, pages = excluded.pages,
-               read = read OR excluded.read, updated_at = excluded.updated_at",
-            params![source, manga, chapter, page, pages, finished, now],
+               read = read OR excluded.read, updated_at = excluded.updated_at,
+               rereading = ?8 AND read",
+            params![source, manga, chapter, page, pages, finished, now, rereading && !finished],
         )?;
         tx.execute(
             "UPDATE manga SET last_read_at = ?3 WHERE source_id = ?1 AND manga_id = ?2",
@@ -497,7 +505,7 @@ impl Library {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO progress (source_id, manga_id, chapter_id, page, pages, read, updated_at)
                  VALUES (?1, ?2, ?3, 0, 0, ?4, 0)
-                 ON CONFLICT DO UPDATE SET read = excluded.read,
+                 ON CONFLICT DO UPDATE SET read = excluded.read, rereading = 0,
                    page = CASE WHEN excluded.read THEN page ELSE 0 END",
             )?;
             for id in chapters {
@@ -560,6 +568,7 @@ fn progress_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChapterProgress> {
         pages: r.get(2)?,
         read: r.get(3)?,
         updated_at: r.get(4)?,
+        rereading: r.get(5)?,
     })
 }
 
@@ -655,8 +664,9 @@ fn group_up(db: &Connection, e: &mut LibraryEntry) -> Result<()> {
     Ok(())
 }
 
-/// The chapter to continue with: the one read last if it's unfinished, else
-/// the first unread chapter after it; the first chapter if nothing was read.
+/// The chapter to continue with: the one read last if it's unfinished (or
+/// being read again, partway through), else the first unread chapter after
+/// it; the first chapter if nothing was read.
 fn resume(db: &Connection, source: &str, manga: &str) -> Result<Option<Resume>> {
     let chapter_at = |sql: &str, position: i64| -> Result<Option<Chapter>> {
         let json: Option<String> = db
@@ -670,7 +680,8 @@ fn resume(db: &Connection, source: &str, manga: &str) -> Result<Option<Resume>> 
     };
     let last = db
         .prepare_cached(
-            "SELECT p.page, p.pages, p.read, c.position, c.data FROM progress p
+            "SELECT p.page, p.pages, p.read AND NOT (p.rereading AND p.page > 0), c.position, c.data
+             FROM progress p
              LEFT JOIN chapters c ON c.source_id = p.source_id AND c.manga_id = p.manga_id
                AND c.chapter_id = p.chapter_id
              WHERE p.source_id = ?1 AND p.manga_id = ?2

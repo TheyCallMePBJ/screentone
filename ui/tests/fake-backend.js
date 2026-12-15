@@ -5,7 +5,9 @@
 // `window.__fake`.
 (() => {
   const delay = (ms) => new Promise((r) => setTimeout(r, ms));
-  const now = () => Date.now();
+  // Strictly increasing, so saves made in the same millisecond keep their order.
+  let lastNow = 0;
+  const now = () => (lastNow = Math.max(Date.now(), lastNow + 1));
   const tile = (id, title) => ({ id, title, image: `https://cdn.test/cover/${id}.png?w=300&h=450`, subtitle: 'Ch. 1' });
   const pageUrl = (chapter, i, w, h) => `https://cdn.test/${chapter}/${i}.png?w=${w}&h=${h}`;
   const opts = window.__FAKE_OPTIONS ?? {};
@@ -72,7 +74,7 @@
     if (!p) return list[0] ? { chapter: list[0].chapter, page: 0, pages: 0, started: false } : null;
     const i = list.findIndex((x) => x.chapter.id === p.chapter_id);
     if (i === -1) return null;
-    if (!p.read) return { chapter: list[i].chapter, page: p.page, pages: p.pages, started: true };
+    if (!p.read || (p.rereading && p.page > 0)) return { chapter: list[i].chapter, page: p.page, pages: p.pages, started: true };
     const next = list.slice(i + 1).find((x) => !prog(s, m).get(x.chapter.id)?.read);
     return next ? { chapter: next.chapter, page: 0, pages: 0, started: true } : null;
   };
@@ -346,11 +348,12 @@
       if (inLibrary && !stored.get(key(source, m))?.length) sync(source, m, sourceChapters());
       return entry(source, m);
     },
-    save_progress: ({ source, manga: m, chapter, page, pages }) => {
+    save_progress: ({ source, manga: m, chapter, page, pages, rereading = false }) => {
       remember(source, m);
       const pr = prog(source, m);
       const old = pr.get(chapter);
-      pr.set(chapter, { chapter_id: chapter, page, pages, read: !!old?.read || (pages > 0 && page + 1 >= pages), updated_at: now() });
+      const finished = pages > 0 && page + 1 >= pages;
+      pr.set(chapter, { chapter_id: chapter, page, pages, read: !!old?.read || finished, rereading: !!old?.read && rereading && !finished, updated_at: now() });
       manga.get(key(source, m)).last_read_at = now();
       if (!old?.read && pr.get(chapter).read) {
         queueRead(source, m, [chapter]);
@@ -539,8 +542,8 @@
       handlers.set_in_library({ source: 'Mock', manga: m, inLibrary: true, title, cover: `https://cdn.test/cover/${m}.png?w=300&h=450` });
       if (chapters) sync('Mock', m, chapters);
     },
-    progress(m, chapter, page, pages) {
-      handlers.save_progress({ source: 'Mock', manga: m, chapter, page, pages });
+    progress(m, chapter, page, pages, rereading = false) {
+      handlers.save_progress({ source: 'Mock', manga: m, chapter, page, pages, rereading });
     },
     emit,
     tracker,

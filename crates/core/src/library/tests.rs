@@ -76,7 +76,7 @@ fn progress_marks_read_and_resumes() {
     let r = l.entry("S", "m").unwrap().unwrap().resume.unwrap();
     assert_eq!((r.chapter.id.as_str(), r.page, r.started), ("1", 0, false));
 
-    assert!(!l.save_progress("S", "m", "1", 4, 20).unwrap());
+    assert!(!l.save_progress("S", "m", "1", 4, 20, false).unwrap());
     let r = l.entry("S", "m").unwrap().unwrap().resume.unwrap();
     assert_eq!(
         (r.chapter.id.as_str(), r.page, r.pages, r.started),
@@ -84,15 +84,15 @@ fn progress_marks_read_and_resumes() {
     );
 
     // The last page marks it read (once), and resume moves on.
-    assert!(l.save_progress("S", "m", "1", 19, 20).unwrap());
-    assert!(!l.save_progress("S", "m", "1", 19, 20).unwrap());
+    assert!(l.save_progress("S", "m", "1", 19, 20, false).unwrap());
+    assert!(!l.save_progress("S", "m", "1", 19, 20, false).unwrap());
     let e = l.entry("S", "m").unwrap().unwrap();
     assert_eq!(e.unread, 2);
     assert!(e.last_read_at.is_some());
     assert_eq!(e.resume.unwrap().chapter.id, "2");
 
     // Paging back doesn't unmark it.
-    l.save_progress("S", "m", "1", 3, 20).unwrap();
+    l.save_progress("S", "m", "1", 3, 20, false).unwrap();
     let p = l.progress("S", "m").unwrap();
     assert!(
         p.iter()
@@ -102,7 +102,7 @@ fn progress_marks_read_and_resumes() {
     // Everything read: nothing to resume.
     l.set_read("S", "m", &["2".into(), "3".into()], true)
         .unwrap();
-    l.save_progress("S", "m", "3", 9, 10).unwrap();
+    l.save_progress("S", "m", "3", 9, 10, false).unwrap();
     let e = l.entry("S", "m").unwrap().unwrap();
     assert_eq!(e.unread, 0);
     assert!(e.resume.is_none());
@@ -122,7 +122,7 @@ fn marking_read_moves_continue_past_marked_chapters() {
     let list: Vec<_> = (1..=6).map(|n| ch(&n.to_string(), n as f64)).collect();
     l.sync_chapters("S", "m", &list).unwrap();
     // Read chapter 2, then mark everything up to 4 read without reading it.
-    l.save_progress("S", "m", "2", 9, 10).unwrap();
+    l.save_progress("S", "m", "2", 9, 10, false).unwrap();
     l.set_read(
         "S",
         "m",
@@ -157,9 +157,9 @@ fn history_is_newest_first_and_library_is_filtered() {
         l.remember("S", m, m, "").unwrap();
     }
     l.set_in_library("S", "b", true).unwrap();
-    l.save_progress("S", "a", "x", 0, 5).unwrap();
+    l.save_progress("S", "a", "x", 0, 5, false).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(5));
-    l.save_progress("S", "c", "x", 0, 5).unwrap();
+    l.save_progress("S", "c", "x", 0, 5, false).unwrap();
     let h: Vec<_> = l
         .history(10)
         .unwrap()
@@ -428,7 +428,7 @@ fn several_sources_make_one_entry_with_shared_progress() {
     );
 
     // Reading on B: shared with A, and the entry continues on B.
-    l.save_progress("B", "b", "B2", 9, 10).unwrap();
+    l.save_progress("B", "b", "B2", 9, 10, false).unwrap();
     assert_eq!(read_ids(&l, "A", "a"), ["A1", "A2"]);
     let e = &l.library().unwrap()[0];
     assert_eq!(e.reading, SourceRef::new("B", "b"));
@@ -597,4 +597,60 @@ fn merging_entries_merges_their_categories() {
     let all = l.library().unwrap();
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].categories, [x.id, y.id]);
+}
+
+#[test]
+fn rereading_a_chapter_continues_from_it() {
+    // Progress is ordered by save time (ms); keep the saves apart.
+    let tick = || std::thread::sleep(std::time::Duration::from_millis(3));
+    let resume = |l: &Library| {
+        l.entry("S", "m")
+            .unwrap()
+            .unwrap()
+            .resume
+            .map(|r| (r.chapter.id, r.page))
+    };
+    let l = lib();
+    l.remember("S", "m", "T", "").unwrap();
+    let list: Vec<_> = (1..=3).map(|n| ch(&n.to_string(), n as f64)).collect();
+    l.sync_chapters("S", "m", &list).unwrap();
+    for c in ["1", "2", "3"] {
+        l.save_progress("S", "m", c, 9, 10, false).unwrap();
+        tick();
+    }
+    // Finishing a chapter and scrolling back a little isn't a re-read.
+    l.save_progress("S", "m", "3", 6, 10, false).unwrap();
+    assert_eq!(resume(&l), None);
+    tick();
+
+    // Opening a read chapter again doesn't count until it's read partway.
+    l.save_progress("S", "m", "1", 0, 10, true).unwrap();
+    assert_eq!(resume(&l), None);
+    tick();
+    l.save_progress("S", "m", "1", 4, 10, true).unwrap();
+    assert_eq!(resume(&l), Some(("1".into(), 4)));
+    let p = l.progress("S", "m").unwrap();
+    assert!(
+        p.iter()
+            .any(|p| p.chapter_id == "1" && p.read && p.rereading)
+    );
+    assert_eq!(l.entry("S", "m").unwrap().unwrap().unread, 0);
+
+    // Finishing it again ends the re-read.
+    tick();
+    l.save_progress("S", "m", "1", 9, 10, true).unwrap();
+    assert_eq!(resume(&l), None);
+
+    // So does marking it read.
+    tick();
+    l.save_progress("S", "m", "1", 4, 10, true).unwrap();
+    assert_eq!(resume(&l), Some(("1".into(), 4)));
+    l.set_read("S", "m", &["1".into()], true).unwrap();
+    assert_eq!(resume(&l), None);
+
+    // A chapter that was never read can't be "re-read".
+    l.set_read("S", "m", &["2".into()], false).unwrap();
+    tick();
+    l.save_progress("S", "m", "2", 3, 10, true).unwrap();
+    assert!(!l.progress("S", "m").unwrap().iter().any(|p| p.rereading));
 }

@@ -14,7 +14,9 @@
 
   /** The chapter's pages. Kept until the next chapter's arrive, so a reader
    *  being torn down never sees them disappear. */
-  let loaded = $state<{ chapter: string; pages: string[]; start: number } | null>(null);
+  /** `rereading`: the chapter was already read when it was opened (until
+   *  it's finished again, the title continues from it). */
+  let loaded = $state<{ chapter: string; pages: string[]; start: number; rereading: boolean } | null>(null);
   let loading = $state(true);
   let pagesError = $state<unknown>(null);
   let pages = $derived(loaded?.pages ?? null);
@@ -42,11 +44,12 @@
         api.pages(source, manga, ch),
         api.mangaState(source, manga).catch(() => null),
       ]);
-      // Resume an unfinished chapter where it was left.
+      // Resume an unfinished chapter (or an unfinished re-read) where it
+      // was left.
       const p = saved?.progress.find((x) => x.chapter_id === ch);
-      const start = p && !p.read && p.page < result.length ? p.page : 0;
+      const start = p && (!p.read || p.rereading) && p.page < result.length ? p.page : 0;
       if (ch === chapter) {
-        loaded = { chapter: ch, pages: result, start };
+        loaded = { chapter: ch, pages: result, start, rereading: !!p?.read };
         // Opening a chapter counts as reading it (history, continue reading).
         onpage(start);
       }
@@ -64,7 +67,7 @@
 
   // Progress is saved shortly after the page changes, right away at the last
   // page (that marks the chapter read), and when leaving.
-  let pending: { chapter: string; page: number; pages: number } | null = null;
+  let pending: { chapter: string; page: number; pages: number; rereading: boolean } | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
   function flushProgress() {
@@ -72,13 +75,16 @@
     if (!pending) return;
     const p = pending;
     pending = null;
-    api.saveProgress(source, manga, p.chapter, p.page, p.pages).catch((e) => reportError("Couldn't save your reading progress", e));
+    api.saveProgress(source, manga, p.chapter, p.page, p.pages, p.rereading).catch((e) => reportError("Couldn't save your reading progress", e));
   }
 
   function onpage(i: number) {
     page = i;
     if (!loaded) return;
-    pending = { chapter: loaded.chapter, page: i, pages: loaded.pages.length };
+    // Reaching the end finishes a re-read; going back after that doesn't
+    // start another.
+    if (i >= loaded.pages.length - 1) loaded.rereading = false;
+    pending = { chapter: loaded.chapter, page: i, pages: loaded.pages.length, rereading: loaded.rereading };
     clearTimeout(saveTimer);
     if (i >= loaded.pages.length - 1) flushProgress();
     else saveTimer = setTimeout(flushProgress, 800);

@@ -1099,6 +1099,49 @@ await scenario('resume and progress', async () => {
   await m.close();
 });
 
+await scenario('re-reading a chapter', async () => {
+  // Everything read; chapter 4 finished and scrolled back a little;
+  // chapter 2 opened again and read partway.
+  const setup = [
+    ['save', 'm1'],
+    ...['c1', 'c2', 'c3', 'c4', 'c5'].map((c) => ['progress', 'm1', c, 29, 30]),
+    ['progress', 'm1', 'c4', 20, 30],
+    ['progress', 'm1', 'c2', 9, 30, true],
+  ];
+  const lib = await open('', { setup });
+  await until(async () => (await lib.$$('.row .cover')).length);
+  const cont = await lib.$$eval('.row .cover', (e) => e.map((a) => ({ href: a.getAttribute('href'), sub: a.querySelector('.subtitle')?.textContent })));
+  check('continue reading picks up a re-read', cont[0]?.href === '#/read/Mock/m1/c2' && cont[0]?.sub === 'Chapter 2 · p. 10/30', JSON.stringify(cont));
+  await lib.close();
+
+  const m = await open('manga/Mock/m1', { setup });
+  await until(async () => (await text(m, '.actions .btn.primary')).length);
+  check('the title page continues the re-read', (await text(m, '.actions .btn.primary'))[0] === 'Continue · Chapter 2 · p. 10/30', (await text(m, '.actions .btn.primary'))[0]);
+  const where = await m.$$eval('.chapters li', (rows) => rows.map((r) => `${r.querySelector('.name')?.textContent}:${r.querySelector('.where')?.textContent ?? ''}`).filter((x) => !x.endsWith(':')));
+  check('its chapter shows the page', where.join() === 'Chapter 2:p. 10/30', where.join());
+  await m.close();
+
+  const page = await open('read/Mock/m1/c2', { setup, noFailures: true });
+  await until(async () => (await text(page, '.bar .small'))[0] === 'Page 10 / 30');
+  check('a re-read opens where it was left', (await text(page, '.bar .small'))[0] === 'Page 10 / 30', (await text(page, '.bar .small'))[0]);
+  const first = await until(async () => (await calls(page, 'save_progress'))[0]);
+  check('it saves as a re-read', first?.rereading === true, JSON.stringify(first));
+  await page.evaluate(() => document.querySelector('.scroller').scrollTo({ top: 1e9 }));
+  const end = await until(async () => (await calls(page, 'save_progress')).find((c) => c.page === 29));
+  check('finishing ends the re-read', end?.rereading === false, JSON.stringify(end));
+  const before = (await calls(page, 'save_progress')).length;
+  await page.evaluate(() => document.querySelector('.scroller').scrollBy({ top: -3000 }));
+  const back = await until(async () => (await calls(page, 'save_progress')).slice(before).find((c) => c.page < 29));
+  check('scrolling back after finishing is not a re-read', back?.rereading === false, JSON.stringify(back));
+  await page.close();
+
+  const other = await open('read/Mock/m1/c4', { setup, noFailures: true });
+  await until(async () => (await text(other, '.bar .small'))[0]?.startsWith('Page'));
+  await sleep(300);
+  check('a read chapter otherwise opens at the start', (await text(other, '.bar .small'))[0] === 'Page 1 / 30', (await text(other, '.bar .small'))[0]);
+  await other.close();
+});
+
 await scenario('updates', async () => {
   const page = await open('', { setup: [['save', 'm1'], ['save', 'm2', { title: 'Another' }]] });
   await sleep(300);

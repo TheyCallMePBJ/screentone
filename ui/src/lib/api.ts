@@ -150,6 +150,8 @@ export interface ChapterProgress {
   /** Page count when last read; 0 if unknown. */
   pages: number;
   read: boolean;
+  /** Already read, and being read again (not finished yet). */
+  rereading?: boolean;
   updated_at: number;
 }
 
@@ -396,8 +398,9 @@ export const api = {
   mangaState: (source: string, manga: string) => invoke<MangaState>('manga_state', { source, manga }),
   setInLibrary: (source: string, manga: string, inLibrary: boolean, title: string, cover: string) =>
     invoke<LibraryEntry | null>('set_in_library', { source, manga, inLibrary, title, cover }),
-  saveProgress: (source: string, manga: string, chapter: string, page: number, pages: number) =>
-    invoke<void>('save_progress', { source, manga, chapter, page, pages }),
+  /** `rereading`: the chapter was already read when it was opened. */
+  saveProgress: (source: string, manga: string, chapter: string, page: number, pages: number, rereading = false) =>
+    invoke<void>('save_progress', { source, manga, chapter, page, pages, rereading }),
   setRead: (source: string, manga: string, chapters: string[], read: boolean) =>
     invoke<void>('set_read', { source, manga, chapters, read }),
   updates: (limit: number) => invoke<UpdateEntry[]>('updates', { limit }),

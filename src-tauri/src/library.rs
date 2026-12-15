@@ -78,6 +78,7 @@ pub async fn set_in_library(
 /// remembered (for history), and its details and chapters are filled in in
 /// the background.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // command arguments arrive by name
 pub async fn save_progress(
     app: AppHandle,
     state: AppStateRef<'_>,
@@ -86,6 +87,7 @@ pub async fn save_progress(
     chapter: String,
     page: u32,
     pages: u32,
+    rereading: Option<bool>,
 ) -> AppResult<()> {
     let lib = &state.library;
     let new = lib.remember(&source, &manga, "", "")?;
@@ -108,7 +110,14 @@ pub async fn save_progress(
             notify_changed(&app);
         });
     }
-    if lib.save_progress(&source, &manga, &chapter, page, pages)? {
+    if lib.save_progress(
+        &source,
+        &manga,
+        &chapter,
+        page,
+        pages,
+        rereading.unwrap_or(false),
+    )? {
         trackers::queue_read(&state, &source, &manga, &[chapter]);
     }
     Ok(())

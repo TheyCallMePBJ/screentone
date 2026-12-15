@@ -248,7 +248,7 @@
           <li class:read={p?.read}>
             <a href={href(['read', source, manga, c.id])}>
               <span class="name">{chapterLabel(c)}</span>
-              {#if p && !p.read && p.pages > 0 && p.page > 0}
+              {#if p && (!p.read || p.rereading) && p.pages > 0 && p.page > 0}
                 <span class="where small">p. {p.page + 1}/{p.pages}</span>
               {/if}
               <span class="muted small meta">

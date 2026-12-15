@@ -116,6 +116,11 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX manga_categories_category ON manga_categories (category_id);
     ",
+    // 6: re-reading a chapter that's already read (resume it there until
+    // it's finished again).
+    "
+    ALTER TABLE progress ADD COLUMN rereading INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
