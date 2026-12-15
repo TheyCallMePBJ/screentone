@@ -240,12 +240,23 @@ impl Library {
     }
 
     /// Keeps a known title's details (from the source), for showing them
-    /// when the source can't be reached. Titles the library doesn't know
-    /// aren't stored.
+    /// when the source can't be reached. Its title and cover follow them, so
+    /// a cover the site moved (or a title it renamed) is put right. Titles
+    /// the library doesn't know aren't stored.
     pub fn save_details(&self, source: &str, manga: &str, details: &Manga) -> Result<()> {
+        let title = details.titles.first().map(|t| t.trim()).unwrap_or("");
         self.db().execute(
-            "UPDATE manga SET details = ?3 WHERE source_id = ?1 AND manga_id = ?2",
-            params![source, manga, serde_json::to_string(details)?],
+            "UPDATE manga SET details = ?3,
+               title = CASE WHEN ?4 <> '' THEN ?4 ELSE title END,
+               cover = CASE WHEN ?5 <> '' THEN ?5 ELSE cover END
+             WHERE source_id = ?1 AND manga_id = ?2",
+            params![
+                source,
+                manga,
+                serde_json::to_string(details)?,
+                title,
+                details.image.trim()
+            ],
         )?;
         Ok(())
     }

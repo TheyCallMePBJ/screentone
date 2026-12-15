@@ -897,8 +897,27 @@ fn known_titles_keep_their_details() {
     // Browsed, not known: nothing is kept.
     l.save_details("S", "m", &details).unwrap();
     assert!(l.saved_details("S", "m").unwrap().is_none());
-    l.remember("S", "m", "Title", "").unwrap();
+    l.remember("S", "m", "Old title", "https://cdn/moved.png")
+        .unwrap();
     assert!(l.saved_details("S", "m").unwrap().is_none());
     l.save_details("S", "m", &details).unwrap();
-    assert_eq!(l.saved_details("S", "m").unwrap(), Some(details));
+    assert_eq!(l.saved_details("S", "m").unwrap(), Some(details.clone()));
+    // The library's title and cover follow the source.
+    let e = l.entry("S", "m").unwrap().unwrap();
+    assert_eq!(
+        (e.title.as_str(), e.cover.as_str()),
+        ("Title", "https://cdn/cover.png")
+    );
+    // Details without them leave the old ones.
+    let bare = Manga {
+        titles: Vec::new(),
+        image: String::new(),
+        ..details
+    };
+    l.save_details("S", "m", &bare).unwrap();
+    let e = l.entry("S", "m").unwrap().unwrap();
+    assert_eq!(
+        (e.title.as_str(), e.cover.as_str()),
+        ("Title", "https://cdn/cover.png")
+    );
 }

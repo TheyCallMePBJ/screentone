@@ -323,9 +323,10 @@
     manga_details: async ({ source, manga: m }) => {
       if (opts.detailsDelay) await delay(opts.detailsDelay);
       const d = details(m);
-      // Known titles keep them (shown first next time).
+      // Known titles keep them (shown first next time), and their title and
+      // cover follow them.
       const e = manga.get(key(source, m));
-      if (e) e.details = d;
+      if (e) Object.assign(e, { details: d, title: d.titles[0] || e.title, cover: d.image || e.cover });
       return d;
     },
     chapters: ({ source, manga: m, refresh }) => {
