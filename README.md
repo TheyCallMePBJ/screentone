@@ -288,10 +288,15 @@ webview flow below is still needed for real interactive challenges.
 - Cloudflare may still block non-browser requests because the TLS connection
   doesn't look like a browser's, even with valid cookies. If that happens, the
   fallback is sending that source's requests through a hidden webview.
-- No source has challenged the app itself yet, so the in-app flow hasn't had
-  a live test (tracked in Milestone 3). Sources marked as behind Cloudflare
-  get a **Cloudflare check** button on the Sources page, which opens the
-  window by hand, so the flow can be tried without waiting for a challenge.
+- No source has challenged the app itself yet. Sources marked as behind
+  Cloudflare get a **Cloudflare check** button on the Sources page, which
+  opens the window by hand. Tried that way in the app (December 2026) on
+  WebKitGTK and WebView2 with AsuraScans and MangaDemon: both sites set
+  `cf_clearance` in the window within a couple of seconds without showing a
+  check, the cookies and user agent were handed over, and reading and update
+  checks kept working, also after a restart. The hidden-webview fallback
+  hasn't been needed. Still untested: a challenge hitting the app mid-use
+  and being passed from the error notice.
 
 ### Image pipeline
 Images are where performance is won or lost:
@@ -561,9 +566,10 @@ signed with a new one; they'd have to be reinstalled by hand.
 - [x] Library categories (tabs) and in-progress / not started / caught-up
       filters
 
-### Milestone 3: hardening
-- [ ] Cloudflare flow tested live in the app on both platforms, plus the
-      hidden-webview fallback if it turns out to be needed
+### Milestone 3: hardening ✅
+- [x] Cloudflare flow tested live in the app on both platforms (through the
+      Sources page's check button); the hidden-webview fallback hasn't been
+      needed
 - [x] Downloads (safe file names, resume): a queue worked through in the
       background (a chapter at a time per source), read offline from disk,
       in a folder you can change
