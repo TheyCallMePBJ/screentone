@@ -269,10 +269,13 @@ webview flow below is still needed for real interactive challenges.
    `getCloudflareBypassRequestAsync()`. Check for that method; the
    `CLOUDFLARE_BYPASS_REQUIRED` intent bit isn't reliable.
 3. The user or the page passes the challenge, and the window closes once
-   `cf_clearance` appears.
+   `cf_clearance` appears. If the site's own page shows for a few seconds
+   with no check and no `cf_clearance`, the window closes too and reports
+   that no check was needed; when the app was challenged anyway, that's the
+   sign it's told apart from a browser some other way (see below).
 4. Copy the cookies (`cf_clearance` and others) into the shared jar.
-5. Send later requests with the **same user agent as the webview**, or the
-   cookies are rejected.
+5. Send later requests with the **same user agent as the webview** (only when
+   a `cf_clearance` came back), or the cookies are rejected.
 
 **Known risks:**
 - Getting cookies out of the webview works differently on WebKitGTK and
@@ -286,7 +289,9 @@ webview flow below is still needed for real interactive challenges.
   doesn't look like a browser's, even with valid cookies. If that happens, the
   fallback is sending that source's requests through a hidden webview.
 - No source has challenged the app itself yet, so the in-app flow hasn't had
-  a live test (tracked in Milestone 3).
+  a live test (tracked in Milestone 3). Sources marked as behind Cloudflare
+  get a **Cloudflare check** button on the Sources page, which opens the
+  window by hand, so the flow can be tried without waiting for a challenge.
 
 ### Image pipeline
 Images are where performance is won or lost:
@@ -565,7 +570,10 @@ signed with a new one; they'd have to be reinstalled by hand.
 - [x] Per-call timeouts and context memory limits; error reporting in the UI
       (failures by kind, background failures shown in a corner message, all
       of them in the log file)
-- [ ] Bytecode caching for the ~700 KB bundles
+- [x] ~~Bytecode caching for the ~700 KB bundles~~: not needed. Loading
+      one and answering a call takes about 30 ms in all (measured with the
+      CLI on AsuraScans, MangaDemon and MangaKatana), and the app loads each
+      source once per run.
 
 ### Milestone 4: first release (0.1.0, marked pre-release) ✅
 - [x] Tested on Linux and Windows

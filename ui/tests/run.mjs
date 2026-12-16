@@ -1388,6 +1388,30 @@ const rowTexts = (page) => text(page, '.dui .row');
 /** Waits until the form has no action in flight. */
 const idle = (page) => until(async () => !(await page.$('.dui[aria-busy=true]')));
 
+await scenario('Cloudflare check from Sources', async () => {
+  const page = await open('sources', { cloudflareSource: true, cloudflareDelay: 300 });
+  const button = '.list [data-action="cloudflare"]';
+  await until(async () => (await text(page, '.list .name')).length >= 2);
+  const buttons = await page.$$(button);
+  check('only the source behind Cloudflare gets the button', buttons.length === 1, buttons.length);
+  await page.click(button);
+  await until(async () => (await text(page, button))[0] === 'Waiting for the check…');
+  check('it waits for the window', (await text(page, button))[0] === 'Waiting for the check…');
+  await until(async () => (await text(page, '.list .checked')).length);
+  check('then says how it went', (await text(page, '.list .checked'))[0] === 'Check passed.', (await text(page, '.list .checked')).join());
+  check('and is ready again', (await text(page, button))[0] === 'Cloudflare check');
+  check('for that source', ((await calls(page, 'solve_cloudflare'))[0] ?? {}).source === 'Guarded');
+  await page.close();
+
+  const quiet = await open('sources', { cloudflareSource: true, cloudflareOutcome: 'not_needed' });
+  await until(async () => (await quiet.$(button)) !== null);
+  await quiet.click(button);
+  await until(async () => (await text(quiet, '.list .checked')).length);
+  check("a site that didn't ask says so", (await text(quiet, '.list .checked'))[0] === "The site didn't ask for a check right now.");
+  await shot(quiet, 'sources-cloudflare');
+  await quiet.close();
+});
+
 await scenario('source settings and login', async () => {
   const page = await open('sources', { tracker: true });
   await until(async () => (await text(page, '.list a.btn')).length);

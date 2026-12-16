@@ -70,7 +70,7 @@
   async function solve(source: string) {
     solving = source;
     await run(async () => {
-      if ((await api.solveCloudflare(source)) === 'passed') await api.retryDownloads();
+      if ((await api.solveCloudflare(source)) !== 'closed') await api.retryDownloads();
     });
     solving = null;
   }

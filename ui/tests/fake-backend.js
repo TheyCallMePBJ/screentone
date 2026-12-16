@@ -287,8 +287,15 @@
     installed_sources: () => [
       { id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false },
       ...(opts.otherSources ?? []).map((id) => ({ id, name: `${id} Source`, version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false })),
+      ...(opts.cloudflareSource ? [{ id: 'Guarded', name: 'Guarded', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 21, has_icon: false }] : []),
       ...(opts.tracker ? [{ id: 'Tracky', name: 'Tracky', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 34, has_icon: false }] : []),
     ],
+    // The check window: answers after `opts.cloudflareDelay` ms with
+    // `opts.cloudflareOutcome` (default "passed").
+    solve_cloudflare: async () => {
+      await new Promise((r) => setTimeout(r, opts.cloudflareDelay ?? 0));
+      return opts.cloudflareOutcome ?? 'passed';
+    },
     source_info: () => ({
       id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', icon: '', website_base_url: 'https://mock.test',
       author_website: null, language: null, content_rating: 'EVERYONE', badges: [], intents: 5,

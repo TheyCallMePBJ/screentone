@@ -24,6 +24,9 @@ use crate::{
 
 const POLL: Duration = Duration::from_millis(750);
 const GIVE_UP: Duration = Duration::from_secs(10 * 60);
+/// How long the site's own page has to stay up, with no check and no
+/// clearance cookie, before the window decides the site isn't asking.
+const SETTLED: Duration = Duration::from_secs(4);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -33,6 +36,10 @@ pub enum Outcome {
     /// The user closed the window. Cookies seen so far were still imported,
     /// so retrying may work.
     Closed,
+    /// The site's page loaded in the window without a check. If the app
+    /// itself was challenged, Cloudflare is telling it apart from a browser
+    /// some other way (the case for the hidden-webview fallback).
+    NotNeeded,
 }
 
 fn is_challenge_title(title: &str) -> bool {
@@ -91,6 +98,9 @@ pub async fn solve(
 
     let started = Instant::now();
     let mut cookies = Vec::new();
+    let mut seen_check = false;
+    // When the site's own page (not a check) showed with this title.
+    let mut page_since: Option<(Instant, String)> = None;
     let outcome = loop {
         tokio::time::sleep(POLL).await;
         if closed.load(Ordering::Relaxed) {
@@ -102,9 +112,29 @@ pub async fn solve(
         }
         let title = title_rx.borrow().clone();
         let cleared = cookies.iter().any(|c| c.name() == "cf_clearance");
-        if cleared && !is_challenge_title(&title) {
+        let on_check = is_challenge_title(&title);
+        if on_check && !title.trim().is_empty() && !seen_check {
+            seen_check = true;
+            tracing::info!(source = source_id, "the window shows a check ({title:?})");
+        }
+        if cleared && !on_check {
             tracing::info!(source = source_id, "Cloudflare check passed ({title:?})");
             break Outcome::Passed;
+        }
+        if on_check {
+            page_since = None;
+        } else if page_since.as_ref().is_none_or(|(_, t)| *t != title) {
+            page_since = Some((Instant::now(), title.clone()));
+        } else if !seen_check
+            && page_since
+                .as_ref()
+                .is_some_and(|(at, _)| at.elapsed() >= SETTLED)
+        {
+            tracing::info!(
+                source = source_id,
+                "the site's page loaded without a check ({title:?})"
+            );
+            break Outcome::NotNeeded;
         }
         if started.elapsed() > GIVE_UP {
             let _ = window.close();
@@ -119,8 +149,21 @@ pub async fn solve(
         .http
         .import_cookies(url.as_str(), cookies.iter().map(|c| c.to_string()))
         .map_err(|e| AppError::other(e.to_string()))?;
-    tracing::info!(source = source_id, accepted, "imported webview cookies");
-    state.set_user_agent(source_id, user_agent);
+    let names: Vec<_> = cookies.iter().map(|c| c.name().to_owned()).collect();
+    tracing::info!(
+        source = source_id,
+        ?outcome,
+        accepted,
+        "imported webview cookies {names:?}"
+    );
+    // The clearance only works with the user agent that earned it.
+    if names.iter().any(|n| n == "cf_clearance") {
+        tracing::info!(
+            source = source_id,
+            "now using the window's user agent: {user_agent}"
+        );
+        state.set_user_agent(source_id, user_agent);
+    }
     state.save_cookies();
     Ok(outcome)
 }

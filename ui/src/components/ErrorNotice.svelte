@@ -34,7 +34,11 @@
     solving = true;
     solveError = null;
     try {
-      await api.solveCloudflare(source);
+      const outcome = await api.solveCloudflare(source);
+      if (outcome === 'not_needed') {
+        solveError =
+          "The site opened without a check, so it's blocking the app some other way. Trying again may work; if it keeps failing, please report it with the log attached (Settings → About).";
+      }
       onretry?.();
     } catch (e) {
       solveError = errorMessage(e);

@@ -369,8 +369,14 @@ export interface DownloadProgress {
   pages: number;
 }
 
+/** How a Cloudflare check window ended: passed, closed by the user, or the
+ *  site's page loaded without asking for a check. */
+export type CloudflareOutcome = 'passed' | 'closed' | 'not_needed';
+
 /** Paperback `SourceIntents` bits, from the repo index. */
 export const INTENT_TRACKING = 2;
+/** The source's site is behind Cloudflare. */
+export const INTENT_CLOUDFLARE = 16;
 export const INTENT_SETTINGS = 32;
 
 /** Errors from commands: `{ kind, message, url? }`. */
@@ -418,7 +424,7 @@ export const api = {
   shareUrl: (source: string, manga: string) => invoke<string | null>('share_url', { source, manga }),
 
   solveCloudflare: (source: string) =>
-    invoke<'passed' | 'closed'>('solve_cloudflare', { source, userAgent: navigator.userAgent }),
+    invoke<CloudflareOutcome>('solve_cloudflare', { source, userAgent: navigator.userAgent }),
   imageCacheSize: () => invoke<number>('image_cache_size'),
   clearImageCache: () => invoke<void>('clear_image_cache'),
   appInfo: () => invoke<AppInfo>('app_info'),

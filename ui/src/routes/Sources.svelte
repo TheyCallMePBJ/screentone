@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { api, errorMessage, INTENT_SETTINGS, INTENT_TRACKING, type InstalledSource, type RepoIndex } from '../lib/api';
+  import {
+    api,
+    errorMessage,
+    INTENT_CLOUDFLARE,
+    INTENT_SETTINGS,
+    INTENT_TRACKING,
+    type CloudflareOutcome,
+    type InstalledSource,
+    type RepoIndex,
+  } from '../lib/api';
   import { href } from '../lib/router.svelte';
   import Spinner from '../components/Spinner.svelte';
 
@@ -13,6 +22,28 @@
   /** Source id → action in progress. */
   let busy = $state<Record<string, string>>({});
   let actionError = $state<string | null>(null);
+  /** Source whose Cloudflare check window is open. */
+  let checking = $state<string | null>(null);
+  /** How the last check went, per source. */
+  let checked = $state<Record<string, string>>({});
+
+  const OUTCOMES: Record<CloudflareOutcome, string> = {
+    passed: 'Check passed.',
+    not_needed: "The site didn't ask for a check right now.",
+    closed: 'The window was closed before the check finished.',
+  };
+
+  async function cloudflareCheck(id: string) {
+    checking = id;
+    delete checked[id];
+    try {
+      checked[id] = OUTCOMES[await api.solveCloudflare(id)];
+    } catch (e) {
+      checked[id] = errorMessage(e);
+    } finally {
+      checking = null;
+    }
+  }
 
   async function refresh() {
     [repos, installed] = await Promise.all([api.repos(), api.installedSources()]);
@@ -107,7 +138,19 @@
               <span class="muted small">
                 v{s.version} · {s.repo}{(s.intents ?? 0) & INTENT_TRACKING ? ' · Tracker' : ''}
               </span>
+              {#if checked[s.id]}<span class="small checked">{checked[s.id]}</span>{/if}
             </div>
+            {#if (s.intents ?? 0) & INTENT_CLOUDFLARE}
+              <button
+                class="btn small"
+                data-action="cloudflare"
+                title="Open the site in a window to pass its Cloudflare check"
+                disabled={checking !== null}
+                onclick={() => cloudflareCheck(s.id)}
+              >
+                {checking === s.id ? 'Waiting for the check…' : 'Cloudflare check'}
+              </button>
+            {/if}
             {#if (s.intents ?? 0) & (INTENT_SETTINGS | INTENT_TRACKING)}
               <a class="btn small" href={href(['sources', s.id, 'settings'])}>Settings</a>
             {/if}
@@ -162,6 +205,9 @@
 </div>
 
 <style>
+  .checked {
+    color: var(--text);
+  }
   .add {
     display: flex;
     gap: 8px;
