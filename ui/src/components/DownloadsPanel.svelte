@@ -95,6 +95,28 @@
         <button class="btn small ghost" onclick={() => run(api.openDownloadsFolder)}>Open folder</button>
       </span>
     </div>
+    <label class="line option" data-setting="autoNew">
+      <span class="path">
+        <span>Download new chapters</span>
+        <span class="muted small">New chapters of titles in your library are downloaded as they're found.</span>
+      </span>
+      <input
+        type="checkbox"
+        checked={info.auto_new}
+        onchange={(e) => run(() => api.setDownloadOptions({ autoNew: e.currentTarget.checked }))}
+      />
+    </label>
+    <label class="line option" data-setting="deleteRead">
+      <span class="path">
+        <span>Delete chapters after reading</span>
+        <span class="muted small">A downloaded chapter is deleted once you've read it and moved on, or when you mark it read.</span>
+      </span>
+      <input
+        type="checkbox"
+        checked={info.delete_read}
+        onchange={(e) => run(() => api.setDownloadOptions({ deleteRead: e.currentTarget.checked }))}
+      />
+    </label>
     <div class="line" data-setting="queue">
       <span>
         {#if !queue?.length}
@@ -164,6 +186,10 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
+  }
+  .option {
+    flex-wrap: nowrap;
+    cursor: pointer;
   }
   .line + .line,
   .queue {

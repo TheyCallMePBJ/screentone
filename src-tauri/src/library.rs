@@ -157,6 +157,9 @@ pub async fn set_read(
     lib.set_read(&source, &manga, &chapters, read)?;
     if read {
         trackers::queue_read(&state, &source, &manga, &chapters);
+        // Marked read by hand: nothing of it is on screen, so its download
+        // can go right away.
+        crate::downloads::delete_read(&state, &source, &manga, &chapters).await;
     }
     Ok(())
 }
@@ -189,7 +192,8 @@ pub async fn store_chapters(
     manga: &str,
 ) -> AppResult<Vec<screentone_core::source::Chapter>> {
     let chapters = reading_order(state.source(source).await?.chapters(manga).await?);
-    state.library.sync_chapters(source, manga, &chapters)?;
+    let added = state.library.sync_chapters(source, manga, &chapters)?;
+    crate::downloads::queue_new(state, source, manga, &added);
     Ok(chapters)
 }
 

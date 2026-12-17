@@ -520,7 +520,7 @@
   // (opts), a chapter at a time per source; `fake.holdDownloads` stops them.
   const downloads = new Map(); // key + chapter -> Download
   const dkey = (s, m, c) => `${key(s, m)}\u0000${c}`;
-  const downloadInfo = { dir: '/data/downloads', default: true, paused: false };
+  const downloadInfo = { dir: '/data/downloads', default: true, paused: false, auto_new: false, delete_read: !!opts.deleteRead };
   const pageCount = (chapter) => (chapter === 'c3' ? 8 : 30);
   const b64 = (text) => btoa(unescape(encodeURIComponent(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const titleOf = (s, m) => manga.get(key(s, m))?.title || m;
@@ -576,7 +576,30 @@
   const downloadSize = () => [...downloads.values()].reduce((n, d) => n + (d.state === 'done' ? d.bytes : d.saved * 200_000), 0);
   const info = () => ({ ...downloadInfo, size: downloadSize() });
   const sourcePages = handlers.pages;
+  const plainSetRead = handlers.set_read;
+  /** Deletes read chapters' downloads, when that's turned on. */
+  const deleteRead = (source, m, chapters) => {
+    if (!downloadInfo.delete_read) return;
+    let any = false;
+    for (const c of chapters) any = downloads.delete(dkey(source, m, c)) || any;
+    if (any) emit('downloads-changed', null);
+  };
   Object.assign(handlers, {
+    set_read: (args) => {
+      const result = plainSetRead(args);
+      if (args.read) deleteRead(args.source, args.manga, args.chapters);
+      return result;
+    },
+    finished_chapter: ({ source, manga: m, chapter }) => {
+      deleteRead(source, m, [chapter]);
+      return null;
+    },
+    set_download_options: ({ autoNew, deleteRead: del }) => {
+      if (autoNew !== undefined) downloadInfo.auto_new = autoNew;
+      if (del !== undefined) downloadInfo.delete_read = del;
+      emit('downloads-changed', null);
+      return null;
+    },
     pages: (args) => {
       const d = downloads.get(dkey(args.source, args.manga, args.chapter));
       if (d?.state === 'done') return Array.from({ length: d.pages }, (_, i) => `download:${b64(JSON.stringify([args.source, args.manga, args.chapter, i]))}`);
@@ -705,6 +728,10 @@
       for (const c of ids) {
         downloads.set(dkey('Mock', m, c), { source_id: 'Mock', manga_id: m, chapter_id: c, dir: `Mock/${titleOf('Mock', m)}/${c}`, state: 'done', pages: pageCount(c), saved: pageCount(c), bytes: pageCount(c) * 200_000, error: null, cloudflare: false, queued_at: now(), done_at: now() });
       }
+    },
+    /** Whether a chapter has a download (done, queued or failed). */
+    hasDownload(source, m, chapter) {
+      return downloads.has(dkey(source, m, chapter));
     },
     /** Queues chapters as the title page would. */
     queue(m, ...ids) {

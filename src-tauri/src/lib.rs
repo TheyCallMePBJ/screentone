@@ -104,6 +104,8 @@ pub fn run() {
             downloads::choose_downloads_dir,
             downloads::reset_downloads_dir,
             downloads::open_downloads_folder,
+            downloads::finished_chapter,
+            downloads::set_download_options,
             about::app_info,
             about::open_folder,
             about::open_link,

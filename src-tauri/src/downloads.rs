@@ -7,7 +7,7 @@ use std::{
     collections::HashSet,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
@@ -19,7 +19,7 @@ use screentone_core::{
     downloads::{self as files, chapter_dir, saved_pages},
     images::sniff,
     library::{Download, Library, QueuedDownload},
-    source::Source,
+    source::{Chapter, Source},
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State, http::StatusCode};
@@ -40,6 +40,10 @@ pub const CHANGED_EVENT: &str = "downloads-changed";
 pub const PROGRESS_EVENT: &str = "download-progress";
 const DIR_KEY: &str = "downloads_dir";
 const PAUSED_KEY: &str = "downloads_paused";
+/// New chapters of library titles are downloaded as update checks find them.
+const AUTO_NEW_KEY: &str = "downloads_auto_new";
+/// Downloads of chapters you've read are deleted.
+const DELETE_READ_KEY: &str = "downloads_delete_read";
 /// Pages of a chapter fetched at the same time (the per-host limit the
 /// reader shares applies too).
 const PAGES_AT_ONCE: usize = 3;
@@ -56,6 +60,11 @@ pub struct Downloads {
     kick: Notify,
     /// Sources a worker is downloading from.
     working: Mutex<HashSet<String>>,
+    auto_new: AtomicBool,
+    delete_read: AtomicBool,
+    /// For telling the UI about changes made outside a command (set when
+    /// the worker starts).
+    app: OnceLock<AppHandle>,
 }
 
 impl Downloads {
@@ -68,15 +77,89 @@ impl Downloads {
             .filter(|d| !d.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| default_root.clone());
-        let paused = library.meta(PAUSED_KEY).ok().flatten().as_deref() == Some("true");
+        let flag = |key| library.meta(key).ok().flatten().as_deref() == Some("true");
         Self {
             root: RwLock::new(root),
             default_root,
-            paused: AtomicBool::new(paused),
+            paused: AtomicBool::new(flag(PAUSED_KEY)),
             kick: Notify::new(),
             working: Mutex::default(),
+            auto_new: AtomicBool::new(flag(AUTO_NEW_KEY)),
+            delete_read: AtomicBool::new(flag(DELETE_READ_KEY)),
+            app: OnceLock::new(),
         }
     }
+
+    /// Starts on newly queued chapters and tells the UI.
+    fn queued(&self) {
+        self.kick.notify_one();
+        if let Some(app) = self.app.get() {
+            changed(app);
+        }
+    }
+}
+
+/// Queues chapters a chapter-list refresh found to be new, when new
+/// chapters are downloaded automatically and the title is in the library
+/// (itself, or as another source of a series that is).
+pub fn queue_new(state: &AppState, source: &str, manga: &str, added: &[Chapter]) {
+    if added.is_empty() || !state.downloads.auto_new.load(Ordering::Relaxed) {
+        return;
+    }
+    let ids: Vec<String> = added.iter().map(|c| c.id.clone()).collect();
+    let lib = &state.library;
+    let queued = lib.entry(source, manga).and_then(|e| match e {
+        Some(e) if e.in_library => lib.queue_downloads(source, manga, &ids),
+        _ => Ok(0),
+    });
+    match queued {
+        Ok(0) => {}
+        Ok(n) => {
+            tracing::info!(source, manga, "queued {n} new chapters for download");
+            state.downloads.queued();
+        }
+        Err(e) => tracing::warn!(source, manga, "couldn't queue new chapters: {e}"),
+    }
+}
+
+/// Deletes the downloads of chapters that were just read, when that's
+/// turned on. (The reader calls this once it has left a chapter, so pages
+/// don't go while they're on screen.)
+pub async fn delete_read(state: &AppState, source: &str, manga: &str, chapters: &[String]) {
+    if chapters.is_empty() || !state.downloads.delete_read.load(Ordering::Relaxed) {
+        return;
+    }
+    match remove(state, source, manga, Some(chapters)).await {
+        Ok(0) => {}
+        Ok(n) => {
+            tracing::info!(source, manga, "deleted {n} read chapters' downloads");
+            if let Some(app) = state.downloads.app.get() {
+                changed(app);
+            }
+        }
+        Err(e) => tracing::warn!(
+            source,
+            manga,
+            "couldn't delete read downloads: {}",
+            e.message
+        ),
+    }
+}
+
+/// Deletes downloads of a title (`chapters`, or all), cancelling the ones
+/// still queued. Returns how many there were.
+async fn remove(
+    state: &AppState,
+    source: &str,
+    manga: &str,
+    chapters: Option<&[String]>,
+) -> AppResult<usize> {
+    let dirs = state.library.remove_downloads(source, manga, chapters)?;
+    let root = state.downloads.root.read().await.clone();
+    for dir in &dirs {
+        remove_files(&root, dir).await;
+    }
+    Ok(dirs.len())
 }
 
 #[derive(Serialize, Clone)]
@@ -96,6 +179,7 @@ fn changed(app: &AppHandle) {
 
 /// Works through the queue for as long as the app runs.
 pub async fn schedule(app: AppHandle, state: Arc<AppState>) {
+    let _ = state.downloads.app.set(app.clone());
     // Let the app start up first.
     tokio::time::sleep(Duration::from_secs(3)).await;
     loop {
@@ -465,12 +549,44 @@ pub async fn remove_downloads(
     manga: String,
     chapters: Option<Vec<String>>,
 ) -> AppResult<()> {
-    let dirs = state
-        .library
-        .remove_downloads(&source, &manga, chapters.as_deref())?;
-    let root = state.downloads.root.read().await.clone();
-    for dir in dirs {
-        remove_files(&root, &dir).await;
+    remove(&state, &source, &manga, chapters.as_deref()).await?;
+    changed(&app);
+    Ok(())
+}
+
+/// The reader left a chapter after reading it to the end. With "delete
+/// after reading" on, the chapter's download is deleted.
+#[tauri::command]
+pub async fn finished_chapter(
+    state: AppStateRef<'_>,
+    source: String,
+    manga: String,
+    chapter: String,
+) -> AppResult<()> {
+    delete_read(&state, &source, &manga, &[chapter]).await;
+    Ok(())
+}
+
+/// Turns automatic downloading of new chapters, and deleting chapters
+/// after reading, on or off (each left alone when not given).
+#[tauri::command]
+pub async fn set_download_options(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    auto_new: Option<bool>,
+    delete_read: Option<bool>,
+) -> AppResult<()> {
+    let d = &state.downloads;
+    for (value, flag, key) in [
+        (auto_new, &d.auto_new, AUTO_NEW_KEY),
+        (delete_read, &d.delete_read, DELETE_READ_KEY),
+    ] {
+        if let Some(on) = value {
+            state
+                .library
+                .set_meta(key, if on { "true" } else { "false" })?;
+            flag.store(on, Ordering::Relaxed);
+        }
     }
     changed(&app);
     Ok(())
@@ -510,6 +626,10 @@ pub struct DownloadsInfo {
     paused: bool,
     /// Bytes the downloads take up.
     size: u64,
+    /// New chapters of library titles are downloaded automatically.
+    auto_new: bool,
+    /// Chapters are deleted once read.
+    delete_read: bool,
 }
 
 #[tauri::command]
@@ -529,6 +649,8 @@ async fn info(state: &AppState) -> AppResult<DownloadsInfo> {
     Ok(DownloadsInfo {
         default: dir == state.downloads.default_root,
         paused: state.downloads.paused.load(Ordering::Relaxed),
+        auto_new: state.downloads.auto_new.load(Ordering::Relaxed),
+        delete_read: state.downloads.delete_read.load(Ordering::Relaxed),
         dir,
         size,
     })

@@ -193,6 +193,7 @@ async fn check_one(
         .library
         .sync_chapters(&entry.source_id, &entry.manga_id, &reading_order(chapters))
         .map_err(|e| e.to_string())?;
+    crate::downloads::queue_new(state, &entry.source_id, &entry.manga_id, &added);
     // Titles saved before details were kept get them once, for showing
     // their page offline.
     if matches!(

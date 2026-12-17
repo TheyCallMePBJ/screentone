@@ -70,7 +70,11 @@ them or the ones you choose, and each chapter has its own download button.
 Settings → Downloads shows the queue (pause, retry, cancel) and where the
 downloads go: a `downloads` folder next to your library unless you pick
 another. Each chapter is a plain folder of images
-(`<source>/<title>/<chapter>/001.jpg`, …).
+(`<source>/<title>/<chapter>/001.jpg`, …). Two switches there (both off at
+first) download new chapters of library titles as they're found (by an
+update check or by opening the title),
+and delete a downloaded chapter once you've read it and moved on (or marked
+it read).
 
 ## Goals
 
@@ -572,7 +576,8 @@ signed with a new one; they'd have to be reinstalled by hand.
       needed
 - [x] Downloads (safe file names, resume): a queue worked through in the
       background (a chapter at a time per source), read offline from disk,
-      in a folder you can change
+      in a folder you can change; optionally new chapters downloaded
+      automatically and read ones deleted
 - [x] Per-call timeouts and context memory limits; error reporting in the UI
       (failures by kind, background failures shown in a corner message, all
       of them in the log file)

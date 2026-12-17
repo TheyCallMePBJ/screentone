@@ -1304,6 +1304,63 @@ await scenario('reading a downloaded chapter', async () => {
   await page.close();
 });
 
+await scenario('deleting chapters after reading', async () => {
+  // Off: finishing a downloaded chapter keeps it.
+  const keep = await open('read/Mock/m1/c3', { setup: [['save', 'm1'], ['downloaded', 'm1', 'c3']], noFailures: true });
+  await until(async () => (await keep.$$('.reader img')).length);
+  await keep.keyboard.press('End');
+  await sleep(300);
+  await clickText(keep, '.btn', 'Next ›');
+  await until(async () => (await calls(keep, 'finished_chapter')).length);
+  check('leaving a finished chapter says so', (await calls(keep, 'finished_chapter'))[0]?.chapter === 'c3', JSON.stringify(await calls(keep, 'finished_chapter')));
+  check('with the setting off, the download stays', await keep.evaluate(() => window.__fake.hasDownload('Mock', 'm1', 'c3')));
+  await keep.close();
+
+  // On: the download goes once the reader has left the chapter, not before.
+  const page = await open('read/Mock/m1/c3', { setup: [['save', 'm1'], ['downloaded', 'm1', 'c3'], ['downloaded', 'm1', 'c5']], deleteRead: true, noFailures: true });
+  await until(async () => (await page.$$('.reader img')).length);
+  await page.keyboard.press('End');
+  await sleep(300);
+  check('still there on its last page', await page.evaluate(() => window.__fake.hasDownload('Mock', 'm1', 'c3')));
+  await clickText(page, '.btn', 'Next ›');
+  await until(async () => !(await page.evaluate(() => window.__fake.hasDownload('Mock', 'm1', 'c3'))));
+  check('gone after moving on', !(await page.evaluate(() => window.__fake.hasDownload('Mock', 'm1', 'c3'))));
+  // Leaving a chapter that wasn't finished keeps it.
+  await page.evaluate(() => (location.hash = '#/read/Mock/m1/c5'));
+  await until(async () => (await page.$$('.reader img')).length);
+  await page.evaluate(() => (location.hash = '#/manga/Mock/m1'));
+  await sleep(300);
+  check('an unfinished chapter stays', await page.evaluate(() => window.__fake.hasDownload('Mock', 'm1', 'c5')));
+  // Marked read by hand: gone right away.
+  await until(async () => (await page.$$('.chapters li')).length);
+  for (const r of await page.$$('.chapters li')) {
+    if ((await r.$eval('.name', (e) => e.textContent.trim()).catch(() => '')) === 'Chapter 5') {
+      await r.hover();
+      await (await r.$('.row-actions [title="Mark this and earlier chapters read"]')).click();
+    }
+  }
+  await until(async () => !(await page.evaluate(() => window.__fake.hasDownload('Mock', 'm1', 'c5'))));
+  check('marking it read deletes it', !(await page.evaluate(() => window.__fake.hasDownload('Mock', 'm1', 'c5'))));
+  await page.close();
+
+  // The two switches in Settings.
+  const settings = await open('settings', {});
+  const section = '[data-section="downloads"]';
+  await until(async () => (await settings.$(`${section} [data-setting="autoNew"] input`)) !== null);
+  check('both off at first', !(await settings.$eval(`${section} [data-setting="autoNew"] input`, (i) => i.checked)) && !(await settings.$eval(`${section} [data-setting="deleteRead"] input`, (i) => i.checked)));
+  await settings.click(`${section} [data-setting="autoNew"] input`);
+  await until(async () => (await calls(settings, 'set_download_options')).length);
+  await settings.click(`${section} [data-setting="deleteRead"] input`);
+  await until(async () => (await calls(settings, 'set_download_options')).length === 2);
+  const sent = (await calls(settings, 'set_download_options')).map((c) => JSON.stringify(c));
+  check('each switch sets its option', sent.join() === '{"autoNew":true},{"deleteRead":true}', sent.join());
+  await settings.reload();
+  await until(async () => (await settings.$(`${section} [data-setting="autoNew"] input`)) !== null);
+  await settings.$eval(section, (el) => el.scrollIntoView());
+  await shot(settings, 'settings-downloads');
+  await settings.close();
+});
+
 await scenario('downloads in Settings', async () => {
   const page = await open('settings', { setup: [['save', 'm1'], ['queue', 'm1', 'c2', 'c3', 'c4']], holdDownloads: true, downloadFails: { c4: 'cloudflare' } });
   const section = '[data-section="downloads"]';

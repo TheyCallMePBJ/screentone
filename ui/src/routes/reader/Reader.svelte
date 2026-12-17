@@ -33,9 +33,22 @@
   let prevChapter = $derived(index > 0 ? chapters[index - 1] : null);
   let nextChapter = $derived(index >= 0 && index < chapters.length - 1 ? chapters[index + 1] : null);
 
+  /** The open chapter was read to its last page during this visit. */
+  let reachedEnd = false;
+
+  /** Leaving the open chapter: once it's off screen, a chapter read to the
+   *  end may have its download deleted (Settings → Downloads). */
+  function leaveChapter() {
+    flushProgress();
+    if (reachedEnd && loaded) {
+      api.finishedChapter(source, manga, loaded.chapter).catch((e) => reportError("Couldn't delete the read chapter's download", e));
+    }
+    reachedEnd = false;
+  }
+
   async function loadPages() {
     const ch = chapter;
-    flushProgress();
+    leaveChapter();
     loading = true;
     pagesError = null;
     page = 0;
@@ -83,14 +96,17 @@
     if (!loaded) return;
     // Reaching the end finishes a re-read; going back after that doesn't
     // start another.
-    if (i >= loaded.pages.length - 1) loaded.rereading = false;
+    if (i >= loaded.pages.length - 1) {
+      loaded.rereading = false;
+      reachedEnd = true;
+    }
     pending = { chapter: loaded.chapter, page: i, pages: loaded.pages.length, rereading: loaded.rereading };
     clearTimeout(saveTimer);
     if (i >= loaded.pages.length - 1) flushProgress();
     else saveTimer = setTimeout(flushProgress, 800);
   }
 
-  $effect(() => () => flushProgress());
+  $effect(() => () => leaveChapter());
 
   $effect(() => {
     chaptersFor(source, manga).then(

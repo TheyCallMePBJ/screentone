@@ -359,6 +359,10 @@ export interface DownloadsInfo {
   paused: boolean;
   /** Bytes the downloads take up. */
   size: number;
+  /** New chapters of library titles are downloaded as they're found. */
+  auto_new: boolean;
+  /** Chapters are deleted once read. */
+  delete_read: boolean;
 }
 
 export interface DownloadProgress {
@@ -507,6 +511,12 @@ export const api = {
   retryDownloads: () => invoke<void>('retry_downloads'),
   pauseDownloads: (paused: boolean) => invoke<void>('pause_downloads', { paused }),
   downloadsInfo: () => invoke<DownloadsInfo>('downloads_info'),
+  setDownloadOptions: (options: { autoNew?: boolean; deleteRead?: boolean }) =>
+    invoke<void>('set_download_options', options),
+  /** The reader left a chapter it read to the end (deletes its download
+   *  when "delete after reading" is on). */
+  finishedChapter: (source: string, manga: string, chapter: string) =>
+    invoke<void>('finished_chapter', { source, manga, chapter }),
   /** Asks for a folder and moves the downloads there; null if none was picked. */
   chooseDownloadsDir: () => invoke<DownloadsInfo | null>('choose_downloads_dir'),
   resetDownloadsDir: () => invoke<DownloadsInfo>('reset_downloads_dir'),
