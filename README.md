@@ -335,7 +335,8 @@ Images are where performance is won or lost:
   list, since some sources number everything 0), a chapter is "new" once
   across the sources, update checks cover all of them, and tracker links
   and title settings belong to the main title. The library shows counts and
-  "continue" for the source read from last.
+  "continue" for the source read from last; the title's card opens its main
+  source, whose Continue button leads to that source.
 - Installed repos and sources are listed in `sources/sources.json`, next to
   the bundles.
 - Secrets from the state manager's `keychain` (OAuth tokens) are stored

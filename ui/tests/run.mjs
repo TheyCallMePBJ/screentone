@@ -412,6 +412,37 @@ await scenario('one series from several sources', async () => {
   await page.close();
 });
 
+await scenario('a series opens on its main source', async () => {
+  const page = await open('manga/Mock/m1', { otherSources: ['Other'], setup: [['save', 'm1']] });
+  await until(async () => (await text(page, '.sources li')).length);
+  await clickText(page, '.sources .btn', 'Add another source');
+  await until(async () => (await page.$$('dialog .group[data-source="Other"] .result')).length);
+  await page.click('dialog .group[data-source="Other"] .result');
+  await until(async () => (await text(page, '.sources li')).length === 2);
+  // Read partway into a chapter on the other source.
+  const otherChapter = await page.evaluate(async () => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const list = await invoke('chapters', { source: 'Other', manga: 's1-0' });
+    await invoke('save_progress', { source: 'Other', manga: 's1-0', chapter: list[0].id, page: 4, pages: 20 });
+    return list[0].id;
+  });
+
+  await page.evaluate(() => (location.hash = '#/'));
+  await until(async () => (await page.$$('.grid a.cover')).length);
+  const cover = await page.$eval('.grid a.cover', (a) => a.getAttribute('href'));
+  check('the library opens the main source', cover === '#/manga/Mock/m1', cover);
+  const cont = await page.$eval('.row a.cover', (a) => a.getAttribute('href')).catch(() => null);
+  check('continue reading stays on the source read last', cont === `#/read/Other/s1-0/${otherChapter}`, cont);
+
+  await page.click('.grid a.cover');
+  await until(async () => (await text(page, '.actions .continue')).length);
+  const button = (await text(page, '.actions .continue'))[0];
+  const link = await page.$eval('.actions .continue', (a) => a.getAttribute('href'));
+  check("the main source's Continue leads to the source read last", link === `#/read/Other/s1-0/${otherChapter}`, link);
+  check('and says where', button.startsWith('Continue on Other Source · '), button);
+  await page.close();
+});
+
 await scenario('tabs and the ← button', async () => {
   // The reported steps: a saved title, Sources, a tracker's settings, ←, Library.
   const page = await open('', { tracker: true, setup: [['save', 'm1']] });

@@ -179,8 +179,9 @@
     return e.resume ? href(['read', e.reading.source_id, e.reading.manga_id, e.resume.chapter.id]) : undefined;
   }
 
-  /** A series read from several sources opens on the one read last. */
-  const pageLink = (e: LibraryEntry) => href(['manga', e.reading.source_id, e.reading.manga_id]);
+  /** A series read from several sources opens on its main source (its
+   *  Continue button still leads to the source read last). */
+  const pageLink = (e: LibraryEntry) => href(['manga', e.source_id, e.manga_id]);
 
   function subtitle(e: LibraryEntry): string {
     if (!e.resume) return e.chapters ? 'Caught up' : '';

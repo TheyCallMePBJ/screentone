@@ -250,11 +250,26 @@
   /** Up to where the title was opened from (library, search, …). */
   const back = () => upFromTitle(['browse', source]);
 
+  /** Installed sources' names, for "Continue on …". */
+  let sourceNames = $state<Record<string, string>>({});
+  api.installedSources().then(
+    (list) => (sourceNames = Object.fromEntries(list.map((s) => [s.id, s.name]))),
+    () => {},
+  );
+
+  /** The other source of the series it was read from last, if not this one:
+   *  Continue leads there. */
+  let readElsewhere = $derived.by(() => {
+    const e = saved?.entry;
+    if (!e?.resume || (e.reading.source_id === source && e.reading.manga_id === manga)) return null;
+    return e.reading;
+  });
+
   // Where "continue" leads. Unsaved titles start at the first chapter.
   let resume = $derived.by(() => {
     if (!chapters?.length) return null;
     const r = saved?.entry?.resume;
-    if (r && chapters.some((c) => c.id === r.chapter.id)) return r;
+    if (r && (readElsewhere || chapters.some((c) => c.id === r.chapter.id))) return r;
     if (saved?.entry && !r && saved.progress.length) return null; // all read
     return { chapter: chapters[0], page: 0, pages: 0, started: false };
   });
@@ -327,8 +342,10 @@
         </p>
         <div class="actions">
           {#if resume}
-            <a class="btn primary continue" href={href(['read', source, manga, resume.chapter.id])}>
-              <span>{resume.started ? `Continue · ${resumeLabel(resume.chapter, resume.page, resume.pages)}` : 'Start reading'}</span>
+            {@const at = readElsewhere ?? { source_id: source, manga_id: manga }}
+            {@const on = readElsewhere ? ` on ${sourceNames[readElsewhere.source_id] ?? readElsewhere.source_id}` : ''}
+            <a class="btn primary continue" href={href(['read', at.source_id, at.manga_id, resume.chapter.id])}>
+              <span>{resume.started ? `Continue${on} · ${resumeLabel(resume.chapter, resume.page, resume.pages)}` : `Start reading${on}`}</span>
             </a>
           {:else if chapters?.length}
             <a class="btn primary" href={href(['read', source, manga, chapters[0].id])}>Read again</a>

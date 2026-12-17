@@ -115,6 +115,16 @@
       }
     }
   };
+  /** The member of a series read from last (marking doesn't count), else its main. */
+  const readingOf = (s, m) => {
+    const all = members(s, m);
+    let best = [0, all[0]];
+    for (const x of all) {
+      const at = Math.max(0, ...[...prog(x.source_id, x.manga_id).values()].map((p) => p.updated_at || 0));
+      if (at > best[0]) best = [at, x];
+    }
+    return best[1];
+  };
   const entry = (s, m) => {
     const e = manga.get(key(s, m));
     if (!e) return null;
@@ -129,10 +139,10 @@
       new: unreadList.filter((x) => x.is_new).length,
       // The newest chapter: the source's date, or when it was first seen if that's earlier or missing.
       last_update_at: list.length ? Math.max(...list.map((x) => Math.min(Date.parse(x.chapter.published) || x.first_seen, x.first_seen))) : null,
-      resume: resume(s, m),
+      resume: resume(readingOf(s, m).source_id, readingOf(s, m).manga_id),
       in_library: main?.in_library ?? e.in_library,
       sources: members(s, m),
-      reading: { source_id: s, manga_id: m },
+      reading: readingOf(s, m),
       categories: categoriesOf(s, m),
     };
   };
