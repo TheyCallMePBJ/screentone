@@ -37,7 +37,9 @@ of the page rather than looking for GitHub's "Latest" badge.
   starts (you can turn this off in Settings → About) and installs them from
   inside the app. Update packages are signed with the project's key, and the
   app refuses any that don't match it. This works even though the Windows
-  builds aren't code-signed.
+  builds aren't code-signed. A copy installed by a package manager (such as
+  the AUR package, once it's published) is updated by that package manager
+  instead; the app only tells you a new version is out.
 - Your library, sources and logins are kept in
   `~/.local/share/io.github.theycallmepbj.screentone` on Linux and
   `%APPDATA%\io.github.theycallmepbj.screentone` on Windows. Settings →
@@ -470,6 +472,7 @@ screentone/
 ├── src-tauri/              # Tauri app (commands, custom protocol, windows, updater)
 ├── ui/                     # Svelte frontend (src/) and its tests (tests/)
 ├── scripts/                # npm helpers (tauri.mjs)
+├── packaging/aur/          # the AUR package (screentone-bin) and its update script
 ├── spikes/cloudflare/      # the Milestone 0 Cloudflare spike
 └── .github/workflows/      # CI, release builds, update feed
 ```
@@ -500,6 +503,23 @@ npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 If the private key is ever lost, installed copies can't update to builds
 signed with a new one; they'd have to be reinstalled by hand.
+
+### The AUR package
+
+`packaging/aur/screentone-bin` repackages the release's `.deb` and adds a
+`/usr/lib/screentone/updated-by` file. An app that finds that file (next to
+its own `bin/`) doesn't offer to update itself and says to use the package
+manager instead; the `.deb`'s binary would otherwise try `dpkg -i`. After a
+release is published:
+
+```sh
+packaging/aur/update.sh X.Y.Z    # version, checksums (downloads the release) and .SRCINFO
+cd packaging/aur/screentone-bin && makepkg -si   # try it
+```
+
+Then copy `PKGBUILD` and `.SRCINFO` into the AUR repository
+(`ssh://aur@aur.archlinux.org/screentone-bin.git`), commit and push. The
+first version to publish is 0.2.4: older binaries don't read `updated-by`.
 
 ## Roadmap
 
@@ -600,7 +620,8 @@ signed with a new one; they'd have to be reinstalled by hand.
 
 ### Later
 - [ ] Windows code signing (through SignPath), so SmartScreen stops warning
-- [ ] AUR and Flathub packages; winget once Windows builds are signed
+- [ ] AUR package (ready in `packaging/aur`; waiting for AUR account
+      registration to reopen), Flathub; winget once Windows builds are signed
 - [ ] `compat/v09` once Paperback 0.9 is officially released
 
 ## Legal

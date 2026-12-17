@@ -1,0 +1,48 @@
+# Maintainer: TheyCallMePBJ
+
+# The release's .deb, repackaged. Its `updated-by` file tells the app that
+# pacman updates this copy, so the app doesn't offer to update itself.
+# After a release: ../update.sh <version>
+
+pkgname=screentone-bin
+_pkgname=screentone
+pkgver=0.2.3
+pkgrel=1
+pkgdesc='Manga reader that runs Paperback 0.8 extensions'
+arch=('x86_64')
+url='https://github.com/TheyCallMePBJ/screentone'
+license=('MIT OR Apache-2.0')
+depends=(
+  'cairo'
+  'dbus'
+  'gcc-libs'
+  'gdk-pixbuf2'
+  'glib2'
+  'glibc'
+  'gstreamer'
+  'gtk3'
+  'hicolor-icon-theme'
+  'libsoup3'
+  'webkit2gtk-4.1'
+)
+optdepends=('org.freedesktop.secrets: keep the library key in the system keyring instead of a file')
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+options=('!strip' '!debug')
+source=(
+  "${_pkgname}_${pkgver}_amd64.deb::$url/releases/download/v$pkgver/${_pkgname}_${pkgver}_amd64.deb"
+  "LICENSE-MIT-$pkgver::https://raw.githubusercontent.com/TheyCallMePBJ/screentone/v$pkgver/LICENSE-MIT"
+  "LICENSE-APACHE-$pkgver::https://raw.githubusercontent.com/TheyCallMePBJ/screentone/v$pkgver/LICENSE-APACHE"
+)
+noextract=("${_pkgname}_${pkgver}_amd64.deb")
+sha256sums=('6095c59c4de26f39fcda09279ae44a49fedfaea3c2b351cd84020241c3f6e01e'
+            'dbe539781cdfded78963fa44d486ddc2d4971153e2578b1a461ea89a56a92eb7'
+            'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30')
+
+package() {
+  bsdtar -xOf "${_pkgname}_${pkgver}_amd64.deb" 'data.tar.*' | bsdtar -xf - -C "$pkgdir"
+  # Read by the app (src-tauri/src/app_update.rs).
+  echo 'the AUR' > "$pkgdir/usr/lib/$_pkgname/updated-by"
+  install -Dm644 "LICENSE-MIT-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
+  install -Dm644 "LICENSE-APACHE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE"
+}

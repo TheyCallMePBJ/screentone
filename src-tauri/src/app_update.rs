@@ -3,6 +3,10 @@
 //! repository's `updates` branch (see .github/workflows/update-feed.yml);
 //! the updater plugin reads it, picks the file for the way this copy was
 //! installed (NSIS, MSI, AppImage, deb, rpm) and checks its signature.
+//!
+//! Distribution packages (the AUR's, made from the deb) leave a
+//! `updated-by` file in `/usr/lib/screentone/` naming where they come from.
+//! Such a copy is updated by its package manager, never by the app.
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -20,12 +24,25 @@ pub struct AppUpdate {
     /// installed from one of the release's packages. Others (a development
     /// build, one built by hand) are pointed at `page`.
     can_install: bool,
+    /// Where this copy's package comes from (e.g. "the AUR"), when a package
+    /// manager updates it.
+    managed_by: Option<String>,
     /// The release's page.
     page: String,
 }
 
+/// Who updates this copy, from the `updated-by` file a distribution package
+/// puts in `<prefix>/lib/screentone/` (next to `<prefix>/bin/screentone`).
+fn managed_by() -> Option<String> {
+    let exe = tauri::utils::platform::current_exe().ok()?;
+    let prefix = exe.parent()?.parent()?;
+    let text = std::fs::read_to_string(prefix.join("lib/screentone/updated-by")).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 fn installable() -> bool {
-    tauri::utils::platform::bundle_type().is_some()
+    tauri::utils::platform::bundle_type().is_some() && managed_by().is_none()
 }
 
 fn failed(e: tauri_plugin_updater::Error) -> AppError {
@@ -48,6 +65,7 @@ pub async fn check_app_update(app: AppHandle) -> AppResult<Option<AppUpdate>> {
             version: u.version,
             notes: u.body,
             can_install: installable(),
+            managed_by: managed_by(),
         }
     }))
 }
@@ -56,6 +74,11 @@ pub async fn check_app_update(app: AppHandle) -> AppResult<Option<AppUpdate>> {
 /// out as `app-update-progress` events: `[bytes so far, total or null]`.
 #[tauri::command]
 pub async fn install_app_update(app: AppHandle) -> AppResult<()> {
+    if let Some(by) = managed_by() {
+        return Err(AppError::other(format!(
+            "This copy came from {by}; update it with your package manager."
+        )));
+    }
     if !installable() {
         return Err(AppError::other(
             "This copy wasn't installed from a release package; download the update from the release page.",

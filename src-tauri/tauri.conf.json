@@ -32,6 +32,16 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "shortDescription": "Manga reader that runs Paperback 0.8 extensions",
+    "longDescription": "A desktop manga reader for Windows and Linux. It runs Paperback 0.8 source and tracker extensions, and keeps a local library with update checks and downloads for offline reading.",
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/screentone.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/screentone.desktop"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

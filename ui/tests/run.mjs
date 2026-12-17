@@ -804,6 +804,19 @@ await scenario('app updates', async () => {
   check('Download opens the release page', (await calls(dev, 'open_link'))[0]?.url === release);
   check('the startup check is off for development builds', (await calls(dev, 'check_app_update')).length === 1);
   await dev.close();
+
+  // A copy from a distribution package (the AUR) is updated by its package manager.
+  const aur = await open('settings', { appUpdate: { version: '0.2.0', notes: null, can_install: false, managed_by: 'the AUR', page: release } });
+  await until(async () => !!(await aur.$('[data-setting="appUpdates"]')));
+  await clickText(aur, '[data-setting="appUpdates"] .btn', 'Check for updates');
+  await until(async () => !!(await aur.$('.banner')));
+  const buttons = await text(aur, '.banner .btn');
+  check('from a package: no Install or Download', !buttons.includes('Install and restart') && !buttons.includes('Download'), buttons.join());
+  check('the banner says to use the package manager', (await text(aur, '.banner .text'))[0]?.includes('Update it with your package manager (this copy came from the AUR).'), (await text(aur, '.banner .text'))[0]);
+  const status = (await text(aur, '[data-setting="appUpdates"] .path > span'))[0];
+  check('so does Settings', status?.includes('package manager') && status.includes('the AUR'), status);
+  await shot(aur, 'update-aur');
+  await aur.close();
 });
 
 await scenario('library categories', async () => {

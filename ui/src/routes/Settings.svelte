@@ -205,6 +205,8 @@
                 Downloading {appUpdate.available?.version}{appUpdate.progress !== null
                   ? ` · ${Math.round(appUpdate.progress * 100)}%`
                   : '…'}
+              {:else if appUpdate.available?.managed_by}
+                Version {appUpdate.available.version} is out. Update it with your package manager (this copy came from {appUpdate.available.managed_by}).
               {:else if appUpdate.available}
                 Version {appUpdate.available.version} is out.
               {:else if appUpdate.checked}
@@ -224,7 +226,7 @@
               <button class="btn small ghost" onclick={() => opening(() => api.openLink(appUpdate.available!.page))}>What's new</button>
               {#if appUpdate.available.can_install}
                 <button class="btn small primary" disabled={appUpdate.installing} onclick={installAppUpdate}>Install and restart</button>
-              {:else}
+              {:else if !appUpdate.available.managed_by}
                 <button class="btn small primary" onclick={() => opening(() => api.openLink(appUpdate.available!.page))}>Download</button>
               {/if}
             {:else}

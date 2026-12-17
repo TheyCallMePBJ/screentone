@@ -171,8 +171,12 @@ export interface Category {
 export interface AppUpdate {
   version: string;
   notes: string | null;
-  /** False for a copy not installed from a release package (download it instead). */
+  /** False for a copy not installed from a release package (download it
+   *  instead), or one a package manager updates. */
   can_install: boolean;
+  /** Where the copy's package comes from (e.g. "the AUR"), when a package
+   *  manager updates it. */
+  managed_by: string | null;
   /** The release's page. */
   page: string;
 }

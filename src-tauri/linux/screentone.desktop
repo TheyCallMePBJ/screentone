@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name={{name}}
+Comment=Manga reader that runs Paperback 0.8 extensions
+GenericName=Manga reader
+Exec={{exec}}
+Icon={{icon}}
+StartupWMClass={{exec}}
+Terminal=false
+Type=Application
+Categories=Graphics;Viewer;
+Keywords=manga;manhwa;manhua;comics;reader;paperback;
