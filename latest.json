@@ -1,0 +1,35 @@
+{
+  "version": "0.2.4",
+  "notes": "An early release: expect rough edges, and please report what you find (Settings → About → Report a bug, with the log attached).\n\n**Windows:** download the `-setup.exe` (or the `.msi`). The builds aren't code-signed yet, so SmartScreen may warn; choose *More info → Run anyway*.\n**Linux:** the `.AppImage` runs anywhere (make it executable first); `.deb` for Debian/Ubuntu, `.rpm` for Fedora/openSUSE.\n\nInstalled copies update themselves from here on (Settings → About).",
+  "pub_date": "2026-12-20T16:57:30.980Z",
+  "platforms": {
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQjVtV3dzeDRsSmRiU3pWT09MS1NTR1hHVzNwYXRDV3NwaWFMOS9OYUY3OUFNWTRSWS9vNmxyVTJLZEhOMUVQaE5pSWNYUzRzT1YzOERWWVpFZ1lHM2V2S05RREgvWWdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Nzg1ODIyCWZpbGU6c2NyZWVudG9uZV8wLjIuNF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuMi40CmJXKytCODJUN0FIMG1PWmJJNFo3MU5qZVZKMUVSZFY0aHYxamZDMXQ3UldqOTBJOEdpa1FRcGpmTGN1TmJDN1JoRUhVVEpxVytSL0l6Q3lPVG51ZkRRPT0K",
+      "url": "https://github.com/TheyCallMePBJ/screentone/releases/download/v0.2.4/screentone_0.2.4_amd64.AppImage"
+    },
+    "linux-x86_64-appimage": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQjVtV3dzeDRsSmRiU3pWT09MS1NTR1hHVzNwYXRDV3NwaWFMOS9OYUY3OUFNWTRSWS9vNmxyVTJLZEhOMUVQaE5pSWNYUzRzT1YzOERWWVpFZ1lHM2V2S05RREgvWWdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Nzg1ODIyCWZpbGU6c2NyZWVudG9uZV8wLjIuNF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuMi40CmJXKytCODJUN0FIMG1PWmJJNFo3MU5qZVZKMUVSZFY0aHYxamZDMXQ3UldqOTBJOEdpa1FRcGpmTGN1TmJDN1JoRUhVVEpxVytSL0l6Q3lPVG51ZkRRPT0K",
+      "url": "https://github.com/TheyCallMePBJ/screentone/releases/download/v0.2.4/screentone_0.2.4_amd64.AppImage"
+    },
+    "linux-x86_64-deb": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQjVtV3dzeDRsSlFxcGRVRVlRV0hjenZ3RE05WExLZ2JZbnlEWFEveUNQaTI3WEZCWnp5OGgyUFAveFcyb1Q4dkRoOTg1cC9JQzloUnZiY0ZkYmZBT1lrY3FtaWVvdFE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Nzg1ODIyCWZpbGU6c2NyZWVudG9uZV8wLjIuNF9hbWQ2NC5kZWIJdmVyc2lvbjowLjIuNApUOUthUWhUY2V4eUJGUTYxa1R2cDdxT0F2Q0ROV2ppdGhPTFo5cmovbFZQWDIzeDEyalFld1pjWTBYeExXaUQveXpOM2MxYUF2RXpNdGo1MlJZR0RDUT09Cg==",
+      "url": "https://github.com/TheyCallMePBJ/screentone/releases/download/v0.2.4/screentone_0.2.4_amd64.deb"
+    },
+    "linux-x86_64-rpm": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQjVtV3dzeDRsSmZUREZqNExsNjNKQllObGgxNlhIQW16ZnFxSEVENHQ5N3BCMzZ6QUhyd2ZqNWkrTFlLUU9iVGFzejRxZlR0V1IvYzhYSC9OU1dxOVN4SFI4OXFyVXc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Nzg1ODIyCWZpbGU6c2NyZWVudG9uZS0wLjIuNC0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjIuNApNRi81TmtpcnBESXoxZTdFRGlpWnV5Zms1dUt5OTQ5bnBKUU5lcUJOcVVyREJTcXhiZ0pzUWd0OHY2QmxUb1dGYUhHYTlqcFVaVEhwSmFDQndVRWVCQT09Cg==",
+      "url": "https://github.com/TheyCallMePBJ/screentone/releases/download/v0.2.4/screentone-0.2.4-1.x86_64.rpm"
+    },
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQjVtV3dzeDRsSlFVbUthNUZWN1B1NXA3a2xJNVkrZVBOUjBBaCt4ckdoakc2dEZSZEN1QmFMbHcyY1d4SHEvS0h6bm4zU3pQNGp0SE1KYmlqeW82MVVzVkRXb2R5Y3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Nzg1ODQ2CWZpbGU6c2NyZWVudG9uZV8wLjIuNF94NjRfZW4tVVMubXNpCXZlcnNpb246MC4yLjQKTXVONWt2b3lyWitIUE5SWXErT29STUcvMm80TlZHOFRtZzVsdzNhbVZaeVd5UnU4RHdpSEQxTS9vcG9laHN1VnRGSTQ3ZkJlVVJ6Y1ZXS1RMajFMQkE9PQo=",
+      "url": "https://github.com/TheyCallMePBJ/screentone/releases/download/v0.2.4/screentone_0.2.4_x64_en-US.msi"
+    },
+    "windows-x86_64-msi": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQjVtV3dzeDRsSlFVbUthNUZWN1B1NXA3a2xJNVkrZVBOUjBBaCt4ckdoakc2dEZSZEN1QmFMbHcyY1d4SHEvS0h6bm4zU3pQNGp0SE1KYmlqeW82MVVzVkRXb2R5Y3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Nzg1ODQ2CWZpbGU6c2NyZWVudG9uZV8wLjIuNF94NjRfZW4tVVMubXNpCXZlcnNpb246MC4yLjQKTXVONWt2b3lyWitIUE5SWXErT29STUcvMm80TlZHOFRtZzVsdzNhbVZaeVd5UnU4RHdpSEQxTS9vcG9laHN1VnRGSTQ3ZkJlVVJ6Y1ZXS1RMajFMQkE9PQo=",
+      "url": "https://github.com/TheyCallMePBJ/screentone/releases/download/v0.2.4/screentone_0.2.4_x64_en-US.msi"
+    },
+    "windows-x86_64-nsis": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTQjVtV3dzeDRsSmJmQkhTQlZIN0luYnFNa0p3L0l6djhtRU1yakJ3ZU16YlExN0JkK3VNTHdkMEZXZmRtUndPREFhajgzQXVCdWdjMmc5RkpnbHAwT21RY285MTRQbEFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Nzg1ODQ2CWZpbGU6c2NyZWVudG9uZV8wLjIuNF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4yLjQKWCt0QkxxVm9DRm5ycndlT2k0eUxHdUxpbEZ5UkRpeWh3TXZDRm56L012dGNHbnozWkxIcDRWaStZd0FYSWoyanR6SWkxM09CZk5LNVd6aTZwdDRoQ3c9PQo=",
+      "url": "https://github.com/TheyCallMePBJ/screentone/releases/download/v0.2.4/screentone_0.2.4_x64-setup.exe"
+    }
+  }
+}
