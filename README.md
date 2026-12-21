@@ -25,6 +25,7 @@ of the page rather than looking for GitHub's "Latest" badge.
 | Linux (any distribution) | `screentone_<version>_amd64.AppImage` | Make it executable (`chmod +x`) and run it |
 | Debian, Ubuntu and derivatives | `screentone_<version>_amd64.deb` | `sudo apt install ./screentone_<version>_amd64.deb` |
 | Fedora, openSUSE and other RPM distributions | `screentone-<version>-1.x86_64.rpm` | `sudo dnf install ./screentone-<version>-1.x86_64.rpm` |
+| Arch Linux and derivatives | `packaging/aur/screentone-bin` in this repository | Clone the repository, then `makepkg -si` in that folder (the AUR package isn't published yet). pacman updates it, not the app |
 | Windows 10 and 11 | `screentone_<version>_x64-setup.exe` | Installer (recommended) |
 | Windows 10 and 11 | `screentone_<version>_x64_en-US.msi` | The same app as an MSI package |
 
@@ -37,9 +38,9 @@ of the page rather than looking for GitHub's "Latest" badge.
   starts (you can turn this off in Settings → About) and installs them from
   inside the app. Update packages are signed with the project's key, and the
   app refuses any that don't match it. This works even though the Windows
-  builds aren't code-signed. A copy installed by a package manager (such as
-  the AUR package, once it's published) is updated by that package manager
-  instead; the app only tells you a new version is out.
+  builds aren't code-signed. A copy installed by a package manager (the Arch
+  package above) is updated by that package manager instead; the app only
+  tells you a new version is out.
 - Your library, sources and logins are kept in
   `~/.local/share/io.github.theycallmepbj.screentone` on Linux and
   `%APPDATA%\io.github.theycallmepbj.screentone` on Windows. Settings →
