@@ -45,6 +45,14 @@ of the page rather than looking for GitHub's "Latest" badge.
   `~/.local/share/io.github.theycallmepbj.screentone` on Linux and
   `%APPDATA%\io.github.theycallmepbj.screentone` on Windows. Settings →
   Storage opens the folder.
+- **Uninstalling:** on Windows, Settings → Apps → Installed apps →
+  screentone → Uninstall (both installers add an uninstaller there). On
+  Linux, delete the AppImage, or `sudo apt remove screentone`,
+  `sudo dnf remove screentone` or `sudo pacman -R screentone-bin`. The
+  folder above stays unless you delete it, so delete it too to remove your
+  library and logins.
+- What the app connects to is in the [privacy policy](#privacy-policy), and
+  how its releases are signed in the [code signing policy](#code-signing-policy).
 
 ## Getting started
 
@@ -624,6 +632,48 @@ first version to publish is 0.2.4: older binaries don't read `updated-by`.
 - [ ] AUR package (ready in `packaging/aur`; waiting for AUR account
       registration to reopen), Flathub; winget once Windows builds are signed
 - [ ] `compat/v09` once Paperback 0.9 is officially released
+
+## Privacy policy
+
+screentone has no accounts, servers, analytics or crash reporting of its
+own. Everything it keeps (your library, reading progress, settings, logins,
+downloads, logs) stays on your computer. It connects only to:
+
+- **Extension repositories you add**, to list their sources (when you open
+  the Sources page) and download the ones you install or update.
+- **The sites of the sources you install** (and the servers their covers
+  and pages come from), when you browse, search or read, and in the
+  background: titles in your library are checked for new
+  chapters about every 6 hours, and queued downloads are fetched. Sources
+  are third-party extensions that decide which of their site's pages to ask
+  for; they can only reach the network through the app, and can't read your
+  files.
+- **Trackers you log in to** (such as Anilist or MyAnimeList, also
+  extensions), to read and update your progress there. Nothing goes to a
+  tracker until you log in and link a title.
+- **GitHub**, to check for a new version of screentone
+  (`raw.githubusercontent.com`) when the app starts, and to download it
+  when you choose to install it. Turn the check off in Settings → About.
+
+Links such as Project page or Report a bug open in your browser only when
+you click them. The log file is never sent anywhere; attach it to a bug
+report yourself if you want to.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io),
+certificate by [SignPath Foundation](https://signpath.org).
+
+Signing is being set up: until it is, the Windows builds are unsigned (see
+[Install](#install)).
+
+- Committers and reviewers: [TheyCallMePBJ](https://github.com/TheyCallMePBJ)
+- Approvers: [TheyCallMePBJ](https://github.com/TheyCallMePBJ)
+
+Only builds made by this repository's release workflow
+(`.github/workflows/release.yml`), from the tagged source, are signed, and
+each signing is approved by hand. What the app sends over the network is
+described in the [privacy policy](#privacy-policy).
 
 ## Legal
 

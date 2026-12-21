@@ -70,6 +70,8 @@ jobs:
             **Linux:** the `.AppImage` runs anywhere (make it executable first); `.deb` for Debian/Ubuntu, `.rpm` for Fedora/openSUSE.
 
             Installed copies update themselves from here on (Settings → About).
+
+            [Code signing policy](https://github.com/TheyCallMePBJ/screentone#code-signing-policy) · [Privacy policy](https://github.com/TheyCallMePBJ/screentone#privacy-policy)
           releaseDraft: true
           prerelease: true
           includeUpdaterJson: true
