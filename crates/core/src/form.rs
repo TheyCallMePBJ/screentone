@@ -37,6 +37,12 @@ pub enum FormRow {
         id: String,
         label: String,
         value: Option<String>,
+        #[serde(default)]
+        subtitle: Option<String>,
+        /// Tapping it does something ([`FormAction::Tap`]); 0.9 builds
+        /// pick lists out of these, with a check mark as the value.
+        #[serde(default)]
+        selectable: bool,
     },
     MultilineLabel {
         id: String,
@@ -63,6 +69,11 @@ pub enum FormRow {
     NavigationButton {
         id: String,
         label: String,
+        /// A summary of what the form holds ("3 items").
+        #[serde(default)]
+        value: Option<String>,
+        #[serde(default)]
+        subtitle: Option<String>,
     },
     Select {
         id: String,
@@ -75,6 +86,8 @@ pub enum FormRow {
     Stepper {
         id: String,
         label: String,
+        #[serde(default)]
+        subtitle: Option<String>,
         value: f64,
         min: Option<f64>,
         max: Option<f64>,
@@ -83,6 +96,8 @@ pub enum FormRow {
     Switch {
         id: String,
         label: String,
+        #[serde(default)]
+        subtitle: Option<String>,
         value: bool,
     },
     Input {
@@ -98,6 +113,8 @@ pub enum FormRow {
     OAuth {
         id: String,
         label: String,
+        #[serde(default)]
+        subtitle: Option<String>,
         oauth: OAuthRequest,
     },
     /// A row type this version doesn't know.

@@ -64,6 +64,9 @@ pub(crate) struct JsError {
     pub message: String,
     #[serde(default)]
     pub stack: Option<String>,
+    /// 0.9: the request to open for a `CloudflareError`.
+    #[serde(default)]
+    pub cloudflare: Option<serde_json::Value>,
 }
 
 struct Pending {
@@ -422,6 +425,7 @@ impl JsHost {
                 name: None,
                 message: json,
                 stack: None,
+                cloudflare: None,
             })),
         };
         Ok(CallOutput { result, cloudflare })

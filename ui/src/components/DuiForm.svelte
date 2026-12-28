@@ -95,12 +95,16 @@
   let submitting = $state(false);
   async function submit() {
     submitting = true;
+    const nested = stack.length > 1;
     const done = await run(async () => {
       await api.formAction(source, top!.form.handle, { type: 'submit' });
       return null;
     });
     submitting = false;
-    if (done === null) onsubmitted?.();
+    if (done !== null) return;
+    // A nested form (a pick list) goes back to the form that opened it.
+    if (nested) back();
+    else onsubmitted?.();
   }
 
   function close(handle: number) {
@@ -151,8 +155,19 @@
                   <strong>{row.title}</strong>
                   {#if row.subtitle}<span class="muted">{row.subtitle}</span>{/if}
                 </div>
+              {:else if row.kind === 'label' && row.selectable}
+                <button class="pick" disabled={busy} onclick={() => act({ type: 'tap', row: row.id })}>
+                  <span class="text">
+                    <span class="label">{row.label}</span>
+                    {#if row.subtitle}<span class="subtitle muted">{row.subtitle}</span>{/if}
+                  </span>
+                  {#if row.value}<span class="value">{row.value}</span>{/if}
+                </button>
               {:else if row.kind === 'label'}
-                <span class="label">{row.label}</span>
+                <span class="text">
+                  <span class="label">{row.label}</span>
+                  {#if row.subtitle}<span class="subtitle muted">{row.subtitle}</span>{/if}
+                </span>
                 {#if row.value}<span class="value muted">{row.value}</span>{/if}
               {:else if row.kind === 'multiline_label'}
                 <span class="label">{row.label}</span>
@@ -164,12 +179,20 @@
                 <button class="btn" disabled={busy} onclick={() => act({ type: 'tap', row: row.id })}>{row.label}</button>
               {:else if row.kind === 'navigation_button'}
                 <button class="btn nav-btn" disabled={busy} onclick={() => openNested(row)}>
-                  <span>{row.label}</span><span aria-hidden="true">›</span>
+                  <span class="text">
+                    <span>{row.label}</span>
+                    {#if row.subtitle}<span class="subtitle muted">{row.subtitle}</span>{/if}
+                  </span>
+                  <span class="nav-end">
+                    {#if row.value}<span class="muted">{row.value}</span>{/if}
+                    <span aria-hidden="true">›</span>
+                  </span>
                 </button>
               {:else if row.kind === 'oauth'}
                 <button class="btn primary" disabled={busy} onclick={() => run(() => api.oauthLogin(source, top!.form.handle, row.id))}>
                   {row.label}
                 </button>
+                {#if row.subtitle}<span class="subtitle muted">{row.subtitle}</span>{/if}
               {:else if row.kind === 'select' && !row.multi}
                 <label class="label" for="dui-{row.id}">{row.label}</label>
                 <select
@@ -198,7 +221,10 @@
                   {/each}
                 </fieldset>
               {:else if row.kind === 'stepper'}
-                <span class="label">{row.label}</span>
+                <span class="text">
+                  <span class="label">{row.label}</span>
+                  {#if row.subtitle}<span class="subtitle muted">{row.subtitle}</span>{/if}
+                </span>
                 <div class="stepper">
                   <button
                     class="btn small"
@@ -229,7 +255,10 @@
                 </div>
               {:else if row.kind === 'switch'}
                 <label class="check switch">
-                  <span class="label">{row.label}</span>
+                  <span class="text">
+                    <span class="label">{row.label}</span>
+                    {#if row.subtitle}<span class="subtitle muted">{row.subtitle}</span>{/if}
+                  </span>
                   <input
                     type="checkbox"
                     role="switch"
@@ -319,6 +348,44 @@
   .multiline {
     margin: 0;
     white-space: pre-wrap;
+  }
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .subtitle {
+    font-size: 0.8rem;
+  }
+  .pick {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    margin: -8px -14px;
+    padding: 8px 14px;
+    min-height: 44px;
+    box-sizing: content-box;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .pick:hover:not(:disabled) {
+    background: var(--hover, rgba(127, 127, 127, 0.08));
+  }
+  .pick .value {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .nav-end {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
   .value {
     text-align: right;

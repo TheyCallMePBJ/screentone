@@ -162,6 +162,8 @@
     links: new Map(), // key(source, manga) -> [link]
     queue: [], // { tracker_id, tracker_manga_id, source_id, manga_id, chapter_id, number }
     submitted: null,
+    /** With `pickList`: a 0.9-style pick list (tappable rows, a submit). */
+    picked: [],
   };
   const forms = new Map(); // handle -> { kind, mangaId?, edits }
   let nextHandle = 1;
@@ -183,6 +185,12 @@
            { kind: 'button', id: 'logout', label: 'Logout' }]
         : [{ kind: 'navigation_button', id: 'settings', label: 'Tracker Settings' },
            { kind: 'oauth', id: 'login', label: 'Login with Tracky', oauth: { authorize_endpoint: 'https://tracky.test/authorize', client_id: 'c', redirect_uri: 'paperback://tracky', scopes: [], response_type: { type: 'pkce', token_endpoint: 'https://tracky.test/token', pkce_code_length: 64, pkce_code_method: 'plain', form_encode_grant: true } } }] }];
+      if (opts.pickList) {
+        sections[0].rows.unshift({ kind: 'navigation_button', id: 'pick', label: 'Genres', value: `${tracker.picked.length} picked`, subtitle: 'What to show' });
+      }
+    } else if (f.kind === 'pick') {
+      sections = [{ id: 'pick', header: 'Genres', footer: null, rows: ['Action', 'Drama'].map((g) => (
+        { kind: 'label', id: g, label: g, value: f.picked.includes(g) ? '✓' : null, subtitle: null, selectable: true })) }];
     } else if (f.kind === 'settings') {
       sections = [{ id: 'prefs', header: 'Status Settings', footer: null, rows: [
         { kind: 'select', id: 'lists', label: 'Lists', multi: true, value: tracker.lists, options: [{ value: 'reading', label: 'Reading' }, { value: 'completed', label: 'Completed' }, { value: 'dropped', label: 'Dropped' }] },
@@ -199,7 +207,7 @@
         ] },
       ];
     }
-    return { handle, submittable: f.kind === 'progress', sections };
+    return { handle, submittable: f.kind === 'progress' || f.kind === 'pick', sections };
   };
   const links = (s, m) => (tracker.links.get(key(s, m)) ?? []).map((l) => ({
     ...l, pending: tracker.queue.filter((q) => q.source_id === s && q.manga_id === m && q.tracker_id === l.tracker_id).length, last_error: null,
@@ -227,9 +235,16 @@
           if (action.row === 'lists') tracker.lists = action.value;
           else f.edits[action.row] = action.value;
           return render(handle);
-        case 'tap': if (action.row === 'logout') tracker.loggedIn = false; return render(handle);
-        case 'open': return openForm('settings');
+        case 'tap':
+          if (f.kind === 'pick') f.picked = f.picked.includes(action.row) ? f.picked.filter((g) => g !== action.row) : [...f.picked, action.row];
+          else if (action.row === 'logout') tracker.loggedIn = false;
+          return render(handle);
+        case 'open': return action.row === 'pick' ? openForm('pick', { picked: [...tracker.picked] }) : openForm('settings');
         case 'submit': {
+          if (f.kind === 'pick') {
+            tracker.picked = f.picked;
+            return null;
+          }
           const r = render(handle);
           const values = {};
           for (const row of r.sections.flatMap((x) => x.rows)) if ('value' in row && row.kind !== 'label') values[row.id] = row.value;
@@ -279,8 +294,15 @@
   // ---- commands ---------------------------------------------------------------------
   const handlers = {
     ...trackerHandlers,
-    repos: () => ['https://r.test'],
-    repo_index: () => ({ buildTime: null, sources: [] }),
+    repos: () => Object.keys(opts.repoIndexes ?? { 'https://r.test': null }),
+    repo_index: ({ url }) => opts.repoIndexes?.[url] ?? { api: '0.8', buildTime: null, sources: [] },
+    // Installs from a repo given in `repoIndexes`, replacing a source with the same id.
+    install_source: ({ repo, id }) => {
+      const entry = opts.repoIndexes?.[repo]?.sources.find((x) => x.id === id);
+      if (!entry) throw { kind: 'other', message: `${id} is not in ${repo}` };
+      fake.installed.set(id, { repo, version: entry.version, api: entry.api });
+      return handlers.installed_sources().find((x) => x.id === id);
+    },
     image_cache_size: () => 0,
     app_info: () => ({
       version: '0.1.0',
@@ -295,11 +317,11 @@
     check_app_update: () => fake.appUpdate,
     install_app_update: () => null,
     installed_sources: () => [
-      { id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false },
+      { id: 'Mock', name: 'Mock Source', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false, api: '0.8' },
       ...(opts.otherSources ?? []).map((id) => ({ id, name: `${id} Source`, version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 5, has_icon: false })),
       ...(opts.cloudflareSource ? [{ id: 'Guarded', name: 'Guarded', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 21, has_icon: false }] : []),
       ...(opts.tracker ? [{ id: 'Tracky', name: 'Tracky', version: '1.0.0', author: 'tests', description: '', repo: 'https://r.test', content_rating: 'EVERYONE', website_base_url: null, tags: [], intents: 34, has_icon: false }] : []),
-    ],
+    ].map((x) => ({ ...x, ...(fake.installed.get(x.id) ?? {}) })),
     // The check window: answers after `opts.cloudflareDelay` ms with
     // `opts.cloudflareOutcome` (default "passed").
     solve_cloudflare: async () => {
@@ -691,6 +713,8 @@
   // Test hooks.
   const fake = {
     chapterCount,
+    /** Installed sources' repo, version and API after `install_source`, by id. */
+    installed: new Map(),
     failing: new Set(),
     /** What `check_app_update` finds. */
     appUpdate: opts.appUpdate ?? null,

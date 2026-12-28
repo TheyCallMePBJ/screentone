@@ -205,6 +205,17 @@ pub struct ReadActionOutcome {
     pub retried: Vec<i64>,
 }
 
+/// A cookie the Cloudflare check left in the webview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebCookie {
+    pub name: String,
+    pub value: String,
+    pub domain: String,
+    pub path: Option<String>,
+    /// Milliseconds since the Unix epoch; `None` for a session cookie.
+    pub expires: Option<i64>,
+}
+
 /// A content source (anything that provides manga and chapters).
 ///
 /// Methods that a source doesn't implement return [`crate::Error::Unsupported`];
@@ -249,6 +260,18 @@ pub trait Source: Send + Sync {
     /// challenge. `None` if the source doesn't provide one.
     fn cloudflare_bypass_request(&self)
     -> impl Future<Output = Result<Option<HttpRequest>>> + Send;
+
+    /// Tells the source that the check for `request` passed, with the
+    /// cookies the webview ended up with. 0.9 sources keep those cookies
+    /// themselves; for others the host's cookie jar is enough.
+    fn cloudflare_completed(
+        &self,
+        request: &HttpRequest,
+        cookies: &[WebCookie],
+    ) -> impl Future<Output = Result<()>> + Send {
+        let _ = (request, cookies);
+        async { Ok(()) }
+    }
 
     /// The source's settings and account menu.
     fn source_menu(&self) -> impl Future<Output = Result<Form>> + Send;

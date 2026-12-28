@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name={{name}}
-Comment=Manga reader that runs Paperback 0.8 extensions
+Comment=Manga reader that runs Paperback 0.8 and 0.9 extensions
 GenericName=Manga reader
 Exec={{exec}}
 Icon={{icon}}

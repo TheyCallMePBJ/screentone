@@ -125,7 +125,12 @@ export interface InstalledSource {
   tags: Badge[];
   intents: number | null;
   has_icon: boolean;
+  language?: string | null;
+  /** The Paperback API the source is built for. */
+  api?: PaperbackApi;
 }
+
+export type PaperbackApi = '0.8' | '0.9';
 
 export interface RepoSource {
   id: string;
@@ -136,9 +141,11 @@ export interface RepoSource {
   contentRating: string | null;
   tags: Badge[];
   intents: number | null;
+  api: PaperbackApi;
 }
 
 export interface RepoIndex {
+  api: PaperbackApi;
   buildTime: string | null;
   sources: RepoSource[];
 }
@@ -274,14 +281,17 @@ export interface OAuthRequest {
 
 /** A row of an extension's form. */
 export type FormRow =
-  | { kind: 'label' | 'multiline_label' | 'link'; id: string; label: string; value: string | null }
+  /** `selectable` labels do something when tapped (0.9 pick lists). */
+  | { kind: 'label'; id: string; label: string; value: string | null; subtitle?: string | null; selectable?: boolean }
+  | { kind: 'multiline_label' | 'link'; id: string; label: string; value: string | null }
   | { kind: 'header'; id: string; title: string; subtitle: string | null; image_url: string | null }
-  | { kind: 'button' | 'navigation_button' | 'unknown'; id: string; label: string }
+  | { kind: 'button' | 'unknown'; id: string; label: string }
+  | { kind: 'navigation_button'; id: string; label: string; value?: string | null; subtitle?: string | null }
   | { kind: 'select'; id: string; label: string; options: SelectOption[]; multi: boolean; value: string[] }
-  | { kind: 'stepper'; id: string; label: string; value: number; min: number | null; max: number | null; step: number | null }
-  | { kind: 'switch'; id: string; label: string; value: boolean }
+  | { kind: 'stepper'; id: string; label: string; subtitle?: string | null; value: number; min: number | null; max: number | null; step: number | null }
+  | { kind: 'switch'; id: string; label: string; subtitle?: string | null; value: boolean }
   | { kind: 'input'; id: string; label: string; secure: boolean; value: string }
-  | { kind: 'oauth'; id: string; label: string; oauth: OAuthRequest };
+  | { kind: 'oauth'; id: string; label: string; subtitle?: string | null; oauth: OAuthRequest };
 
 export interface FormSection {
   id: string;

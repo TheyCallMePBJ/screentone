@@ -115,7 +115,7 @@
   <form class="add" onsubmit={addRepo}>
     <input
       class="input"
-      placeholder="Repository URL, e.g. https://example.github.io/extensions/0.8"
+      placeholder="Repository URL (Paperback 0.8 or 0.9)"
       bind:value={repoInput}
       disabled={adding}
       aria-label="Repository URL"
@@ -136,7 +136,7 @@
             <div class="info">
               <span class="name">{s.name}</span>
               <span class="muted small">
-                v{s.version} · {s.repo}{(s.intents ?? 0) & INTENT_TRACKING ? ' · Tracker' : ''}
+                v{s.version} · Paperback {s.api ?? '0.8'} · {s.repo}{(s.intents ?? 0) & INTENT_TRACKING ? ' · Tracker' : ''}
               </span>
               {#if checked[s.id]}<span class="small checked">{checked[s.id]}</span>{/if}
             </div>
@@ -168,6 +168,7 @@
     <section>
       <div class="repo-head">
         <h2 class="repo-url">{repo}</h2>
+        {#if index && !('error' in index)}<span class="muted small" data-api={index.api}>Paperback {index.api}</span>{/if}
         <button class="btn small ghost" onclick={() => loadIndex(repo)}>Refresh</button>
         <button class="btn small ghost" onclick={() => removeRepo(repo)}>Remove</button>
       </div>
@@ -191,6 +192,14 @@
                 <button class="btn small" disabled>{busy[s.id]}</button>
               {:else if !mine}
                 <button class="btn small primary" onclick={() => act(s.id, 'Installing…', () => api.installSource(repo, s.id))}>Install</button>
+              {:else if mine.repo !== repo}
+                <!-- Versions of different repos (often 0.8 and 0.9) don't compare. -->
+                <button
+                  class="btn small"
+                  data-action="switch"
+                  title="Replaces the copy installed from {mine.repo}"
+                  onclick={() => act(s.id, 'Switching…', () => api.installSource(repo, s.id))}>Use this one</button
+                >
               {:else if newer(s.version, mine.version)}
                 <button class="btn small primary" onclick={() => act(s.id, 'Updating…', () => api.installSource(repo, s.id))}>Update to v{s.version}</button>
               {:else}

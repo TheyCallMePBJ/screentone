@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! <dir>/sources.json        { repos: [...], sources: [InstalledSource...] }
-//! <dir>/<id>/source.js      the bundle
+//! <dir>/<id>/source.js      the bundle (0.8's source.js or 0.9's index.js)
 //! <dir>/<id>/icon           the icon, if the repo had one
 //! ```
 
@@ -14,7 +14,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{RepoSource, RepoUrl, fetch_bundle};
+use super::{ApiVersion, RepoSource, RepoUrl, fetch_bundle};
 use crate::{
     Error, Result,
     net::{HttpClient, HttpRequest},
@@ -42,6 +42,11 @@ pub struct InstalledSource {
     pub intents: Option<u32>,
     #[serde(default)]
     pub has_icon: bool,
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Sources installed before 0.9 support are all 0.8.
+    #[serde(default)]
+    pub api: ApiVersion,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -158,16 +163,21 @@ impl SourceStore {
         source: &RepoSource,
     ) -> Result<InstalledSource> {
         let dir = self.source_dir(&source.id)?;
-        let bundle = fetch_bundle(client, repo, &source.id).await?;
-        if !bundle.contains("Sources") {
+        let bundle = fetch_bundle(client, repo, &source.id, source.api).await?;
+        let looks_right = match source.api {
+            ApiVersion::V08 => bundle.contains("Sources"),
+            ApiVersion::V09 => bundle.contains("Application"),
+        };
+        if !looks_right {
             return Err(Error::Load(format!(
-                "{} doesn't look like a Paperback 0.8 bundle",
-                repo.bundle_url(&source.id)
+                "{} doesn't look like a Paperback {} bundle",
+                repo.bundle_url(&source.id, source.api),
+                source.api.label()
             )));
         }
         let icon = match &source.icon {
             Some(icon) if !icon.is_empty() => {
-                fetch_icon(client, &repo.icon_url(&source.id, icon)).await
+                fetch_icon(client, &repo.icon_url(&source.id, icon, source.api)).await
             }
             _ => None,
         };
@@ -190,6 +200,8 @@ impl SourceStore {
             tags: source.tags.clone(),
             intents: source.intents,
             has_icon: icon.is_some(),
+            language: source.language.clone(),
+            api: source.api,
         };
         let mut index = self.index.lock().unwrap();
         index.sources.retain(|s| s.id != installed.id);

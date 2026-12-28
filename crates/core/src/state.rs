@@ -23,6 +23,8 @@ pub trait StateStore: Send + Sync + fmt::Debug {
     fn get(&self, source_id: &str, scope: Scope, key: &str) -> Option<String>;
     fn set(&self, source_id: &str, scope: Scope, key: &str, value_json: String);
     fn delete(&self, source_id: &str, scope: Scope, key: &str);
+    /// Deletes every value of `source_id` in `scope`.
+    fn clear(&self, source_id: &str, scope: Scope);
 }
 
 type Map = BTreeMap<String, BTreeMap<Scope, BTreeMap<String, String>>>;
@@ -111,6 +113,14 @@ impl StateStore for MemoryStore {
         let mut map = self.map.lock().unwrap();
         if let Some(scoped) = map.get_mut(source_id).and_then(|s| s.get_mut(&scope)) {
             scoped.remove(key);
+        }
+        self.persist(&map);
+    }
+
+    fn clear(&self, source_id: &str, scope: Scope) {
+        let mut map = self.map.lock().unwrap();
+        if let Some(scopes) = map.get_mut(source_id) {
+            scopes.remove(&scope);
         }
         self.persist(&map);
     }

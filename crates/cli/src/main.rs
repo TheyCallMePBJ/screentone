@@ -5,10 +5,10 @@ use std::{path::PathBuf, sync::Arc, time::Instant};
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use screentone_core::{
-    compat::v08::{LoadOptions, V08Source},
+    compat::{AnySource, LoadOptions},
     library::{KeySource, Library},
     net::{Fixture, HttpClient, LiveClient, LiveClientConfig, Recorder, ReplayClient},
-    repo::{self, RepoUrl, SourceStore},
+    repo::{self, InstalledSource, RepoUrl, SourceStore},
     runtime::HostConfig,
     source::{Cursor, SearchQuery, Source, Tag},
     state::StateStore,
@@ -18,7 +18,7 @@ use screentone_core::{
 #[command(
     name = "screentone-cli",
     version,
-    about = "Run Paperback 0.8 extensions from the terminal"
+    about = "Run Paperback 0.8 and 0.9 extensions from the terminal"
 )]
 struct Cli {
     #[command(flatten)]
@@ -457,11 +457,12 @@ async fn load(
     cli: &Cli,
     http: Arc<dyn HttpClient>,
     data_dir: &std::path::Path,
-) -> Result<V08Source> {
-    let (bundle, id) = match (&cli.load.bundle, &cli.load.repo) {
+) -> Result<AnySource> {
+    let (bundle, id, info) = match (&cli.load.bundle, &cli.load.repo) {
         (Some(path), _) => (
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?,
             cli.load.source.clone(),
+            None,
         ),
         (None, Some(repo)) => {
             let url = RepoUrl::parse(repo)?;
@@ -470,9 +471,31 @@ async fn load(
                 .source
                 .clone()
                 .context("--source is required with --repo")?;
+            let index = repo::fetch_index(http.as_ref(), &url).await?;
+            let entry = index
+                .sources
+                .iter()
+                .find(|s| s.id == id)
+                .with_context(|| format!("{id} is not in {repo}"))?;
+            let info = InstalledSource {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                version: entry.version.clone(),
+                author: entry.author.clone(),
+                description: entry.desc.clone(),
+                repo: url.as_str().to_owned(),
+                content_rating: entry.content_rating.clone(),
+                website_base_url: entry.website_base_url.clone(),
+                tags: entry.tags.clone(),
+                intents: entry.intents,
+                has_icon: false,
+                language: entry.language.clone(),
+                api: entry.api,
+            };
             (
-                repo::fetch_bundle(http.as_ref(), &url, &id).await?,
+                repo::fetch_bundle(http.as_ref(), &url, &id, entry.api).await?,
                 Some(id),
+                Some(info),
             )
         }
         (None, None) => {
@@ -481,9 +504,12 @@ async fn load(
                 "pass --source ID (installed), --repo URL --source ID, or --bundle FILE",
             )?;
             let store = SourceStore::open(data_dir.join("sources"))?;
-            (store.bundle(&id)?, Some(id))
+            (store.bundle(&id)?, Some(id.clone()), store.get(&id))
         }
     };
+    let api = info
+        .as_ref()
+        .map_or_else(|| screentone_core::compat::detect(&bundle), |i| i.api);
     // The app's library database, so logins made in the app work here too.
     let state: Arc<dyn StateStore> = if cli.replay.is_some() {
         Arc::new(Library::in_memory()?)
@@ -498,9 +524,11 @@ async fn load(
         Arc::new(library)
     };
     let t = Instant::now();
-    let source = V08Source::load(
+    let source = AnySource::load(
+        api,
         &bundle,
         id.as_deref(),
+        info.as_ref(),
         LoadOptions {
             config: HostConfig::default(),
             http,
@@ -509,8 +537,9 @@ async fn load(
     )
     .await?;
     tracing::debug!(
-        "loaded {} in {} ms",
+        "loaded {} (Paperback {}) in {} ms",
         source.meta().id,
+        api.label(),
         t.elapsed().as_millis()
     );
     Ok(source)

@@ -1553,6 +1553,56 @@ await scenario('source settings and login', async () => {
   await page.close();
 });
 
+await scenario('pick lists in settings (Paperback 0.9 forms)', async () => {
+  const page = await open('sources/Tracky/settings', { tracker: true, pickList: true });
+  await until(async () => (await text(page, '.dui .nav-btn')).length === 2);
+  const nav = (await text(page, '.dui .nav-btn'))[0];
+  check('a navigation row shows its subtitle and value', nav === 'Genres What to show 0 picked ›', nav);
+  await clickText(page, '.dui .nav-btn', 'Genres');
+  await until(async () => (await text(page, '.dui .pick')).length === 2);
+  check('the list is a submittable nested form', (await text(page, '.dui .submit')).length === 1);
+  await clickText(page, '.dui .pick', 'Drama');
+  await until(async () => (await text(page, '.dui .pick')).join(' | ') === 'Action | Drama ✓');
+  check('tapping a row picks it', (await text(page, '.dui .pick')).join(' | ') === 'Action | Drama ✓', (await text(page, '.dui .pick')).join(' | '));
+  await shot(page, 'settings-pick-list');
+  await page.click('.dui .submit');
+  await until(async () => (await text(page, '.dui h3'))[0] === 'Source Menu');
+  check('saving a nested form goes back to the form that opened it', (await text(page, '.dui h3'))[0] === 'Source Menu');
+  await until(async () => ((await text(page, '.dui .nav-btn'))[0] ?? '').includes('1 picked'));
+  check('which shows the change', ((await text(page, '.dui .nav-btn'))[0] ?? '').includes('1 picked'));
+  check('the extension got it', JSON.stringify(await page.evaluate(() => window.__fake.tracker.picked)) === '["Drama"]');
+  await idle(page);
+  const actions = (await calls(page, 'form_action')).map((a) => a.action.type);
+  check('the nested form was closed after the submit', actions.indexOf('close') > actions.indexOf('submit'), actions.join());
+  await page.close();
+});
+
+await scenario('repositories for Paperback 0.8 and 0.9', async () => {
+  const entry = (version, api, intents) => ({ id: 'Mock', name: 'Mock Source', author: 'tests', desc: '', version, contentRating: 'EVERYONE', tags: [], intents, api });
+  const repoIndexes = {
+    'https://r.test': { api: '0.8', buildTime: null, sources: [entry('1.5.0', '0.8', 5)] },
+    'https://new.test/0.9': { api: '0.9', buildTime: null, sources: [entry('1.0.0', '0.9', 85)] },
+  };
+  const page = await open('sources', { repoIndexes });
+  await until(async () => (await text(page, '[data-api]')).length === 2);
+  check('each repo says which Paperback it is for', (await text(page, '[data-api]')).join() === 'Paperback 0.8,Paperback 0.9');
+  check('so do installed sources', (await text(page, '.list .info .small'))[0].startsWith('v1.0.0 · Paperback 0.8 · https://r.test'));
+  const offers = () => page.$$eval('section', (secs) => secs.filter((x) => x.querySelector('.repo-url')).map((x) =>
+    `${x.querySelector('.repo-url').textContent}: ${x.querySelector('li > .btn, li > .muted.small').textContent.trim()}`));
+  check(
+    'the same id in another repo is offered as a switch, not an update',
+    (await offers()).join(' | ') === 'https://r.test: Update to v1.5.0 | https://new.test/0.9: Use this one',
+    (await offers()).join(' | '),
+  );
+  await page.click('[data-action="switch"]');
+  await until(async () => (await text(page, '.list .info .small'))[0].includes('Paperback 0.9'));
+  check('switching installs it from that repo', (await calls(page, 'install_source'))[0]?.repo === 'https://new.test/0.9');
+  check('now from the 0.9 repo', (await text(page, '.list .info .small'))[0].startsWith('v1.0.0 · Paperback 0.9 · https://new.test/0.9'));
+  check('and the 0.8 copy is the one to switch to', (await offers()).join(' | ') === 'https://r.test: Use this one | https://new.test/0.9: Installed', (await offers()).join(' | '));
+  await shot(page, 'sources-both-versions');
+  await page.close();
+});
+
 await scenario('tracking a title', async () => {
   const page = await open('manga/Mock/m1', { tracker: true });
   await until(async () => (await text(page, '.tracking li')).length);

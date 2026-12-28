@@ -9,8 +9,8 @@ use serde::de::DeserializeOwned;
 use crate::{
     Error, Result,
     form::{Form, FormAction},
-    net::{HttpClient, HttpRequest, HttpResponse},
-    runtime::{HostConfig, JsHost},
+    net::{HttpRequest, HttpResponse},
+    runtime::JsHost,
     source::{
         Capabilities, Chapter, Cursor, HomeSection, Manga, MangaTile, Page, ReadAction,
         ReadActionOutcome, SearchField, SearchQuery, Source, SourceMeta, TagSection,
@@ -28,12 +28,7 @@ pub struct V08Source {
     meta: SourceMeta,
 }
 
-/// What to load and where its I/O goes.
-pub struct LoadOptions {
-    pub config: HostConfig,
-    pub http: Arc<dyn HttpClient>,
-    pub state: Arc<dyn StateStore>,
-}
+pub use super::LoadOptions;
 
 impl V08Source {
     /// Loads a bundle (`source.js`). `source_id` is the repo's id for it (the

@@ -29,7 +29,7 @@
     {#if sources.length === 0}
       <div class="empty">
         <h2>No sources yet</h2>
-        <p class="muted">Add a Paperback 0.8 repository and install a source to start browsing.</p>
+        <p class="muted">Add a Paperback 0.8 or 0.9 repository and install a source to start browsing.</p>
         <a class="btn primary" href={href(['sources'])}>Add a repository</a>
       </div>
     {:else}

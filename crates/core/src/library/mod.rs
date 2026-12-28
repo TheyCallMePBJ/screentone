@@ -849,6 +849,15 @@ impl StateStore for Library {
             tracing::warn!(source = source_id, "failed to delete extension state: {e}");
         }
     }
+
+    fn clear(&self, source_id: &str, scope: Scope) {
+        if let Err(e) = self.db().execute(
+            "DELETE FROM extension_state WHERE source_id = ?1 AND scope = ?2",
+            params![source_id, scope_name(scope)],
+        ) {
+            tracing::warn!(source = source_id, "failed to clear extension state: {e}");
+        }
+    }
 }
 
 fn scope_name(scope: Scope) -> &'static str {

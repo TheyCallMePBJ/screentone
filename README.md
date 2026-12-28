@@ -1,8 +1,8 @@
 # screentone
 
 A desktop manga/manhwa reader for **Linux and Windows** that runs
-**Paperback 0.8 extensions**, so you can use existing extension repos instead
-of maintaining a separate ecosystem of sources.
+**Paperback 0.8 and 0.9 extensions**, so you can use existing extension repos
+instead of maintaining a separate ecosystem of sources.
 
 screentone ships with **no sources and no repos**. Users add the extension
 repo URLs they want, the same way they would in Paperback.
@@ -56,13 +56,14 @@ of the page rather than looking for GitHub's "Latest" badge.
 
 ## Getting started
 
-screentone has no sources of its own. You bring a Paperback 0.8 extension
-repo, the same kind you'd add in Paperback.
+screentone has no sources of its own. You bring a Paperback 0.8 or 0.9
+extension repo, the same kind you'd add in Paperback.
 
 1. **Add a repo.** Open **Sources**, paste the repo's URL (the folder that
    contains `versioning.json`) into the box at the top, and press **Add
-   repository**. It has to be a Paperback **0.8** repo: 0.9 and 0.6/0.7
-   extensions use different APIs and won't load.
+   repository**. It has to be a Paperback **0.8** or **0.9** repo (0.9
+   support is new; see [Paperback 0.9](#paperback-09) for what works).
+   0.6/0.7 extensions use a different API and won't load.
 2. **Install a source.** The repo's sources are listed under it. Press
    **Install** on the ones you want. Trackers (AniList, MyAnimeList, …)
    install the same way; log in from their **Settings** button under
@@ -89,16 +90,15 @@ it read).
 
 ## Goals
 
-- Run unmodified Paperback **0.8** extensions (`@paperback/types` 0.8.x), both
-  content sources and trackers (AniList, MyAnimeList, …)
+- Run unmodified Paperback **0.8** extensions (`@paperback/types` 0.8.x) and
+  **0.9** extensions (`@paperback/types` 1.0.0), both content sources and
+  trackers (AniList, MyAnimeList, …)
 - A fast, smooth reader for both paged manga and long-strip manhwa
 - A local library with read progress, update checks and downloads
 - First-class support for both Linux and Windows
 
 ## Non-goals (for now)
 
-- Paperback 0.9+ extensions. That API (`@paperback/types` 1.0.0-alpha) is still
-  in alpha. The design keeps room for it (see [Compatibility layers](#compatibility-layers)).
 - Paperback 0.6/0.7 extensions (`paperback-extensions-common` 5.x). That's an
   older, different API.
 - Bundling, recommending or hosting any sources or repos
@@ -143,6 +143,23 @@ it read).
   websiteBaseURL, contentRating, intents` plus optional `website` and `tags`
   (badges). Some builds also ship `<id>/index.js`, an identical copy of
   `source.js`.
+- 0.9 repo layout:
+  ```
+  <repo>/versioning.json            index: buildTime, builtWith (types 1.x), sources[]
+  <repo>/<id>/index.js              the bundle
+  <repo>/<id>/static/icon.png       icon
+  ```
+  Entries have `description`, `developers[]`, `language`, `badges` (label
+  and colours) and `capabilities` (a list of the same bit values as 0.8's
+  `intents`; early builds used their sum), and no website address. An index
+  counts as 0.9 when `builtWith.types` is 1.x or its entries list
+  capabilities. screentone reads both into the same shape.
+- A repo can list a source with the same id as one installed from another
+  repo (often a 0.9 version of a 0.8 source). Sources shows **Use this one**
+  for it instead of comparing version numbers across repos. Installing it
+  replaces the other copy under the same id, so the library, downloads and
+  extension state stay attached; titles keep working only if the new version
+  uses the same title and chapter ids.
 
 ### Extension host
 - Each installed source runs in its **own QuickJS context** (`rquickjs`):
@@ -196,8 +213,9 @@ round-trip exactly. A `Form` is one rendering of a form whose callbacks stay
 in the extension (see Dynamic UI below); `form_action` acts on it by handle
 and returns it rendered again.
 
-Supporting Paperback 0.9 later means adding `compat/v09` alongside it, with no
-changes to the library, reader or UI.
+Paperback 0.9 is `compat/v09` alongside it (see [Paperback 0.9](#paperback-09)),
+with no changes to the library or reader. `compat::AnySource` holds a source
+of either version.
 
 **The 0.8 surface** (confirmed in Step 0 against AsuraScans, MangaDemon,
 MangaKatana, Anilist and MyAnimeList):
@@ -256,6 +274,53 @@ MangaKatana, Anilist and MyAnimeList):
   never posts activity on the tracker or moves its progress back.
 - **HTML parsing:** confirmed that content sources bundle their own cheerio.
   The host provides no parsing API.
+
+#### Paperback 0.9
+
+Checked against `@paperback/types` 1.0.0-alpha.95 and real 0.9 extensions
+(Inkdex's repo, and 0.9 versions of AsuraScans, MangaDemon, MangaKatana,
+AniList and MyAnimeList).
+
+- **Bundle:** `var source = (function (e) { …; return e; })({})`, exporting a
+  ready-made instance (`source.MangaDemon`). The host calls `initialise()`
+  after loading it. Name, version and so on come only from the repo index.
+- **One global `Application` object** instead of factories: plain objects
+  everywhere, `scheduleRequest(request)` returning `[response, ArrayBuffer]`,
+  synchronous `getState`/`setState(value, key)` and secure state,
+  `getDefaultUserAgent`, `sleep(seconds)`, base64/MD5/text helpers and
+  `decodeHTMLEntities`. State values keep their `Date`s (the cookie store
+  bundled into extensions reads expiry dates back with `.getTime()`).
+- **Interceptors and rate limits are the extension's:** `BasicRateLimiter`,
+  `CookieStorageInterceptor` and the rest are bundled from `@paperback/types`
+  and register through `Application.registerInterceptor`. Every request runs
+  through them in registration order, and so do page and cover images.
+- **Callbacks are "selectors"**, passed by name in Paperback. Here a selector
+  is a function that calls the method when it runs.
+- **Calls take objects:** `getChapters(sourceManga)`,
+  `getChapterDetails(chapter)`, `getMangaProgress(sourceManga)`. The host has
+  ids, so the shim passes the objects the extension last returned for them,
+  or stand-ins holding the ids.
+- **Discover sections** (`getDiscoverSections`, then items per section)
+  become home sections, streamed the same way. Genre sections aren't titles
+  and are left out.
+- **Forms** are classes whose `getSections()` builds rows (`labelRow`,
+  `inputRow`, `toggleRow`, `stepperRow`, `menuRow`, `buttonRow`,
+  `navigationRow`, `oauthButtonRow`). Rows call back straight away, and the
+  form renders again. Pick lists are tappable label rows with a check mark,
+  and forms with `requiresExplicitSubmission` get a submit button.
+- **Cloudflare:** the extension throws a `CloudflareError` naming the page to
+  open. The host keeps that request (also across restarts) for the
+  Cloudflare check, and afterwards passes the webview's cookies to
+  `cloudflareBypassCompleted`, since 0.9 extensions keep their own cookies.
+- **Trackers:** `getMangaProgress`, `getMangaProgressManagementForm` and
+  `processChapterReadActionQueue` (successful and failed items by id) map
+  onto the same tracker features as 0.8.
+- **Not supported yet:** search filters and sort options
+  (`getAdvancedSearchForm`, `getSortingOptions`; title search works),
+  managed collections (syncing tracker lists with the library),
+  `processTitlesForUpdates`, novel and file chapters, `executeInWebView`,
+  web view rows in forms, WebCrypto, and response interceptors on page
+  images.
 
 ### Network layer
 - One `reqwest` client with **rustls**, which avoids OpenSSL on Windows.
@@ -469,7 +534,8 @@ screentone/
 │   │   ├── src/
 │   │   │   ├── runtime/    # rquickjs host, JS environment, promise bridging, limits
 │   │   │   ├── compat/
-│   │   │   │   └── v08/    # Paperback 0.8 shim
+│   │   │   │   ├── v08/    # Paperback 0.8 shim
+│   │   │   │   └── v09/    # Paperback 0.9 shim
 │   │   │   ├── source.rs   # version-neutral Source trait + models
 │   │   │   ├── repo/       # repo index, install, updates
 │   │   │   ├── net/        # client, cookies, rate limits, record/replay
@@ -631,7 +697,9 @@ first version to publish is 0.2.4: older binaries don't read `updated-by`.
 - [ ] Windows code signing (through SignPath), so SmartScreen stops warning
 - [ ] AUR package (ready in `packaging/aur`; waiting for AUR account
       registration to reopen), Flathub; winget once Windows builds are signed
-- [ ] `compat/v09` once Paperback 0.9 is officially released
+- [x] `compat/v09`: Paperback 0.9 sources and trackers
+- [ ] 0.9 search filters and sort options, managed collections (tracker
+      lists), `processTitlesForUpdates`
 
 ## Privacy policy
 

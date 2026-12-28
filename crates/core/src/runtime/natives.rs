@@ -118,6 +118,10 @@ pub(super) fn install_extension_hooks(ctx: &Ctx<'_>, shared: &Arc<Shared>) -> Re
                         s.state.delete(&s.source_id, scope, &key);
                         None
                     }
+                    "clear" => {
+                        s.state.clear(&s.source_id, scope);
+                        None
+                    }
                     _ => None,
                 }
             },

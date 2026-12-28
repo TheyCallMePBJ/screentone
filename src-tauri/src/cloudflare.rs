@@ -12,7 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use screentone_core::{net::HttpRequest, source::Source};
+use screentone_core::{
+    net::HttpRequest,
+    source::{Source, WebCookie},
+};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tokio::sync::watch;
@@ -60,6 +63,12 @@ pub async fn solve(
     let source = state.source(source_id).await?;
     let request = match source.cloudflare_bypass_request().await? {
         Some(r) => r,
+        // 0.9 sources name the page only when a request runs into a check.
+        None if source.meta().website_base_url.is_empty() => {
+            return Err(AppError::other(
+                "This source hasn't asked for a Cloudflare check yet. Open it, and try again if it asks.",
+            ));
+        }
         None => HttpRequest::get(source.meta().website_base_url.clone()),
     };
     let url = url::Url::parse(&request.url)
@@ -165,5 +174,28 @@ pub async fn solve(
         state.set_user_agent(source_id, user_agent);
     }
     state.save_cookies();
+    // 0.9 sources keep the cookies they need themselves.
+    if !matches!(outcome, Outcome::Closed) {
+        let host = url.host_str().unwrap_or_default().to_owned();
+        let web_cookies: Vec<WebCookie> = cookies
+            .iter()
+            .map(|c| WebCookie {
+                name: c.name().to_owned(),
+                value: c.value().to_owned(),
+                domain: c
+                    .domain()
+                    .map(|d| d.trim_start_matches('.').to_owned())
+                    .unwrap_or_else(|| host.clone()),
+                path: c.path().map(str::to_owned),
+                expires: c.expires_datetime().map(|t| t.unix_timestamp() * 1000),
+            })
+            .collect();
+        if let Err(e) = source.cloudflare_completed(&request, &web_cookies).await {
+            tracing::warn!(
+                source = source_id,
+                "the source didn't take the cookies: {e}"
+            );
+        }
+    }
     Ok(outcome)
 }

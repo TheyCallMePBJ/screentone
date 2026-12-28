@@ -8,7 +8,7 @@ use std::{
 };
 
 use screentone_core::{
-    compat::v08::{LoadOptions, V08Source},
+    compat::{AnySource, LoadOptions},
     images::ImageCache,
     library::{KeySource, Library},
     net::{HttpClient, LiveClient, LiveClientConfig},
@@ -43,7 +43,7 @@ pub struct AppState {
     pub tracker_kick: tokio::sync::Notify,
     /// Loaded sources. A cell per id, so a source loads once even if several
     /// commands ask for it at the same time.
-    loaded: Mutex<HashMap<String, Arc<OnceCell<Arc<V08Source>>>>>,
+    loaded: Mutex<HashMap<String, Arc<OnceCell<Arc<AnySource>>>>>,
     /// Per-source user agent, set after a Cloudflare check (the clearance
     /// cookie only works with the UA of the webview that earned it).
     user_agents: Mutex<HashMap<String, String>>,
@@ -93,7 +93,7 @@ impl AppState {
     }
 
     /// The loaded source, loading it from its installed bundle if needed.
-    pub async fn source(&self, id: &str) -> AppResult<Arc<V08Source>> {
+    pub async fn source(&self, id: &str) -> AppResult<Arc<AnySource>> {
         let cell = self
             .loaded
             .lock()
@@ -104,6 +104,8 @@ impl AppState {
         let source = cell
             .get_or_try_init(|| async {
                 let bundle = self.store.bundle(id)?;
+                let installed = self.store.get(id);
+                let api = installed.as_ref().map(|s| s.api).unwrap_or_default();
                 let mut config = HostConfig::default();
                 if let Some(ua) = self.user_agents.lock().unwrap().get(id) {
                     config.user_agent = ua.clone();
@@ -111,9 +113,11 @@ impl AppState {
                 let http: Arc<dyn HttpClient> = self.http.clone();
                 let state: Arc<dyn StateStore> = self.library.clone();
                 let started = std::time::Instant::now();
-                let source = V08Source::load(
+                let source = AnySource::load(
+                    api,
                     &bundle,
                     Some(id),
+                    installed.as_ref(),
                     LoadOptions {
                         config,
                         http,
@@ -121,7 +125,12 @@ impl AppState {
                     },
                 )
                 .await?;
-                tracing::info!(source = id, "loaded in {:?}", started.elapsed());
+                tracing::info!(
+                    source = id,
+                    api = api.label(),
+                    "loaded in {:?}",
+                    started.elapsed()
+                );
                 Ok::<_, AppError>(Arc::new(source))
             })
             .await?;

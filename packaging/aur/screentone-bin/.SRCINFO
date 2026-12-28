@@ -1,5 +1,5 @@
 pkgbase = screentone-bin
-	pkgdesc = Manga reader that runs Paperback 0.8 extensions
+	pkgdesc = Manga reader that runs Paperback 0.8 and 0.9 extensions
 	pkgver = 0.2.4
 	pkgrel = 1
 	url = https://github.com/TheyCallMePBJ/screentone
