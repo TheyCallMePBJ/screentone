@@ -1,6 +1,6 @@
 pkgbase = screentone-bin
 	pkgdesc = Manga reader that runs Paperback 0.8 and 0.9 extensions
-	pkgver = 0.2.4
+	pkgver = 0.3.0
 	pkgrel = 1
 	url = https://github.com/TheyCallMePBJ/screentone
 	arch = x86_64
@@ -19,13 +19,13 @@ pkgbase = screentone-bin
 	optdepends = org.freedesktop.secrets: keep the library key in the system keyring instead of a file
 	provides = screentone
 	conflicts = screentone
-	noextract = screentone_0.2.4_amd64.deb
+	noextract = screentone_0.3.0_amd64.deb
 	options = !strip
 	options = !debug
-	source = screentone_0.2.4_amd64.deb::https://github.com/TheyCallMePBJ/screentone/releases/download/v0.2.4/screentone_0.2.4_amd64.deb
-	source = LICENSE-MIT-0.2.4::https://raw.githubusercontent.com/TheyCallMePBJ/screentone/v0.2.4/LICENSE-MIT
-	source = LICENSE-APACHE-0.2.4::https://raw.githubusercontent.com/TheyCallMePBJ/screentone/v0.2.4/LICENSE-APACHE
-	sha256sums = 6a1f79162d694dfd3062fcc5b544b59ea1f8f87242ef88b03eeb30f32b1994a7
+	source = screentone_0.3.0_amd64.deb::https://github.com/TheyCallMePBJ/screentone/releases/download/v0.3.0/screentone_0.3.0_amd64.deb
+	source = LICENSE-MIT-0.3.0::https://raw.githubusercontent.com/TheyCallMePBJ/screentone/v0.3.0/LICENSE-MIT
+	source = LICENSE-APACHE-0.3.0::https://raw.githubusercontent.com/TheyCallMePBJ/screentone/v0.3.0/LICENSE-APACHE
+	sha256sums = 56788df438383213dc88015255aded13aff1d1adee6c297b37596139112d8b22
 	sha256sums = dbe539781cdfded78963fa44d486ddc2d4971153e2578b1a461ea89a56a92eb7
 	sha256sums = cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
 
