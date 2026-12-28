@@ -2,7 +2,7 @@ name: Release
 
 # Pushing a tag like `v0.1.0` builds the app for Linux and Windows and puts
 # the packages, with signed update files and `latest.json`, in a draft
-# pre-release. Publishing that release (by hand, after a look) runs
+# release. Publishing that release (by hand, after a look) runs
 # update-feed.yml, which is when installed copies start offering it.
 
 on:
@@ -38,7 +38,7 @@ jobs:
             exit 1
           fi
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.101
       - uses: Swatinem/rust-cache@v2
 
       - name: Install webview build dependencies
@@ -64,14 +64,16 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: screentone ${{ github.ref_name }}
           releaseBody: |
-            An early release: expect rough edges, and please report what you find (Settings → About → Report a bug, with the log attached).
+            _Release notes go here._
+
+            ---
 
             **Windows:** download the `-setup.exe` (or the `.msi`). The builds aren't code-signed yet, so SmartScreen may warn; choose *More info → Run anyway*.
             **Linux:** the `.AppImage` runs anywhere (make it executable first); `.deb` for Debian/Ubuntu, `.rpm` for Fedora/openSUSE.
 
-            Installed copies update themselves from here on (Settings → About).
+            Installed copies update themselves (Settings → About). Found a problem? Settings → About → Report a bug, with the log attached.
 
             [Code signing policy](https://github.com/TheyCallMePBJ/screentone#code-signing-policy) · [Privacy policy](https://github.com/TheyCallMePBJ/screentone#privacy-policy)
           releaseDraft: true
-          prerelease: true
+          prerelease: false
           includeUpdaterJson: true

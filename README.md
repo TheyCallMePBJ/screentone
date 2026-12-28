@@ -15,10 +15,8 @@ repo URLs they want, the same way they would in Paperback.
 
 Download the latest build from the
 [Releases page](https://github.com/TheyCallMePBJ/screentone/releases).
-screentone is in **pre-release** (0.x): it's usable day to day, but expect
-rough edges, and please report what you find (Settings → About → Report a
-bug). Releases are marked as pre-releases, so take the newest one at the top
-of the page rather than looking for GitHub's "Latest" badge.
+The newest release is the one marked **Latest**. screentone is still 0.x, so
+please report what you find (Settings → About → Report a bug).
 
 | Platform | File | Notes |
 |---|---|---|
@@ -433,7 +431,8 @@ Images are where performance is won or lost:
 - **CI:** a GitHub Actions matrix (`ubuntu-latest` + `windows-latest`,
   `ci.yml`) runs `cargo fmt`, `npm run check`, the UI tests, the frontend
   build, `cargo build`, `cargo clippy` and `cargo test` on every push to
-  `main` and every pull request.
+  `main` and every pull request, with the Rust pinned in
+  `rust-toolchain.toml` (see [Moving to a newer Rust](#moving-to-a-newer-rust)).
   Release builds use `tauri-action` (`release.yml`; see
   [Releasing](#releasing)).
 - **Windows testing:** cross-compiling Tauri for Windows from Linux isn't
@@ -454,7 +453,9 @@ Images are where performance is won or lost:
 
 ## Development
 
-Needs Rust 1.94+ and Node 22+. On Linux, the webview build dependencies are
+Needs Rust 1.94+ and Node 22+. With rustup, builds use the version pinned in
+`rust-toolchain.toml` (the one CI uses), so a clean `cargo clippy` locally
+means a clean CI run. On Linux, the webview build dependencies are
 `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev` (Debian and
 Ubuntu names), plus a C compiler for QuickJS. Windows needs the MSVC
 toolchain; WebView2 ships with Windows.
@@ -529,6 +530,7 @@ cargo run -p screentone-cli -- -s <SourceId> menu   # a source's settings form, 
 ```
 screentone/
 ├── Cargo.toml              # workspace
+├── rust-toolchain.toml     # the Rust version for local builds and CI
 ├── crates/
 │   ├── core/               # extension host, compat/v08, net, library, images
 │   │   ├── src/
@@ -558,7 +560,7 @@ screentone/
    `src-tauri/tauri.conf.json`, commit, and push.
 2. Tag it: `git tag vX.Y.Z && git push origin vX.Y.Z`. `release.yml` builds
    Linux (AppImage, deb, rpm) and Windows (NSIS, MSI) and makes a **draft**
-   pre-release with the packages, their update signatures and `latest.json`.
+   release with the packages, their update signatures and `latest.json`.
    It stops early if the tag and the two versions don't match.
 3. Look the draft over, edit its notes, and publish it. `update-feed.yml`
    then copies its `latest.json` to the `updates` branch, which installed
@@ -578,6 +580,17 @@ npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 If the private key is ever lost, installed copies can't update to builds
 signed with a new one; they'd have to be reinstalled by hand.
+
+### Moving to a newer Rust
+
+CI and releases build with the Rust pinned in `rust-toolchain.toml`, so a
+new stable release can't fail them out of the blue (new clippy lints are
+errors here). Every Monday, `toolchain-check.yml` ("Newer Rust" in the
+Actions tab) runs fmt, clippy and the tests on the latest stable; a failed
+run there blocks nothing. To move up, change the version in
+`rust-toolchain.toml` and in the `dtolnay/rust-toolchain@` lines of
+`ci.yml` and `release.yml`, fix what `cargo clippy --workspace
+--all-targets` reports, and push that as its own commit.
 
 ### The AUR package
 

@@ -1,0 +1,8 @@
+# The Rust version for local builds and CI. Pinned so a new stable release
+# (and its new clippy lints) can't fail CI out of the blue. To move to a newer
+# one, change it here and in the `dtolnay/rust-toolchain@` lines in
+# .github/workflows, then fix whatever `cargo clippy` reports.
+# toolchain-check.yml tries the latest stable every week.
+[toolchain]
+channel = "1.101"
+components = ["rustfmt", "clippy"]
