@@ -232,7 +232,7 @@ impl JsHost {
             let runtime = runtime.clone();
             let shared = shared.clone();
             tokio::spawn(async move {
-                let mut drive = Box::pin(runtime.drive());
+                let mut drive = std::pin::pin!(runtime.drive());
                 let mut refusals_seen = shared.budget.refusals();
                 loop {
                     match drive.as_mut().await {
