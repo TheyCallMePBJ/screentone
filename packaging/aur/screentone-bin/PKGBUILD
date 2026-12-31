@@ -6,7 +6,7 @@
 
 pkgname=screentone-bin
 _pkgname=screentone
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc='Manga reader that runs Paperback 0.8 and 0.9 extensions'
 arch=('x86_64')
@@ -35,7 +35,7 @@ source=(
   "LICENSE-APACHE-$pkgver::https://raw.githubusercontent.com/TheyCallMePBJ/screentone/v$pkgver/LICENSE-APACHE"
 )
 noextract=("${_pkgname}_${pkgver}_amd64.deb")
-sha256sums=('56788df438383213dc88015255aded13aff1d1adee6c297b37596139112d8b22'
+sha256sums=('a4bea0ee98181d41d1955d81087cb94d3121e9dc0ac14e957d4261249a8e3064'
             'dbe539781cdfded78963fa44d486ddc2d4971153e2578b1a461ea89a56a92eb7'
             'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30')
 
