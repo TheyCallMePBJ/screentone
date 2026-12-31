@@ -300,6 +300,38 @@ pub async fn set_main_source(
     manga_state(state, source, manga).await
 }
 
+/// Whether new chapters of a title (or of its series) may be downloaded
+/// automatically: its `downloadNew` setting, set on the title page, else
+/// the defaults', else yes (as in ui/src/lib/settings.svelte.ts).
+pub fn downloads_new_chapters(state: &AppState, source: &str, manga: &str) -> bool {
+    let title = match state.library.manga_settings(source, manga) {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!(source, manga, "couldn't read the title's settings: {e}");
+            None
+        }
+    };
+    let defaults = state
+        .library
+        .meta(DEFAULT_SETTINGS)
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str(&s).ok());
+    bool_setting(title.as_ref(), defaults.as_ref(), "downloadNew").unwrap_or(true)
+}
+
+/// A yes/no setting: the title's own, else the default.
+fn bool_setting(
+    title: Option<&serde_json::Value>,
+    defaults: Option<&serde_json::Value>,
+    key: &str,
+) -> Option<bool> {
+    [title, defaults]
+        .into_iter()
+        .flatten()
+        .find_map(|v| v.get(key)?.as_bool())
+}
+
 /// What titles start with (see [`manga_settings`]).
 #[tauri::command]
 pub async fn default_manga_settings(
@@ -371,4 +403,34 @@ pub async fn set_manga_categories(
     let set = state.library.set_manga_categories(&source, &manga, &ids)?;
     notify_changed(&app);
     Ok(set)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bool_setting;
+    use serde_json::json;
+
+    #[test]
+    fn a_titles_own_setting_wins_over_the_default() {
+        let off = json!({ "downloadNew": false, "mode": "paged" });
+        let on = json!({ "downloadNew": true });
+        let other = json!({ "mode": "strip" });
+        assert_eq!(
+            bool_setting(Some(&off), Some(&on), "downloadNew"),
+            Some(false)
+        );
+        assert_eq!(
+            bool_setting(Some(&on), Some(&off), "downloadNew"),
+            Some(true)
+        );
+        assert_eq!(
+            bool_setting(Some(&other), Some(&off), "downloadNew"),
+            Some(false)
+        );
+        assert_eq!(bool_setting(None, Some(&other), "downloadNew"), None);
+        assert_eq!(bool_setting(None, None, "downloadNew"), None);
+        // Not a yes/no value: ignored.
+        let odd = json!({ "downloadNew": "no" });
+        assert_eq!(bool_setting(Some(&odd), None, "downloadNew"), None);
+    }
 }

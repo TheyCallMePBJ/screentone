@@ -166,6 +166,16 @@
   let menu = $state<HTMLDetailsElement>();
   let confirmDelete = $state(false);
   let unreadIds = $derived((chapters ?? []).filter((c) => !progress[c.id]?.read).map((c) => c.id));
+  /** Whether new chapters are downloaded at all (Settings → Downloads);
+   *  read when the menu opens. */
+  let autoNew = $state<boolean | null>(null);
+  function menuToggled() {
+    if (!menu?.open) return;
+    api.downloadsInfo().then(
+      (i) => (autoNew = i.auto_new),
+      (e) => logError('loading download settings', e),
+    );
+  }
   function fromMenu(f: () => unknown) {
     if (menu) menu.open = false;
     confirmDelete = false;
@@ -406,7 +416,7 @@
           {allRead ? 'Mark all unread' : 'Mark all read'}
         </button>
         <button class="btn small ghost" onclick={startSelecting}>Select</button>
-        <details class="menu" bind:this={menu}>
+        <details class="menu" bind:this={menu} ontoggle={menuToggled}>
           <summary class="btn small ghost">Download</summary>
           <div class="menu-items">
             <button class="btn small ghost" disabled={!toDownload(unreadIds).length} onclick={() => fromMenu(() => download(toDownload(unreadIds)))}>
@@ -430,6 +440,22 @@
                   ? `Delete ${Object.keys(downloads).length} download${Object.keys(downloads).length === 1 ? '' : 's'}?`
                   : `Delete downloads (${downloadedIds.length} downloaded)`}
               </button>
+            {/if}
+            {#if inLibrary}
+              <label class="menu-option" data-setting="downloadNew" class:off={autoNew === false}>
+                <input
+                  type="checkbox"
+                  checked={settings.values.downloadNew}
+                  disabled={autoNew === false}
+                  onchange={(e) => settings.set('downloadNew', e.currentTarget.checked)}
+                />
+                <span class="option-text">
+                  <span>Download new chapters</span>
+                  <span class="muted small">
+                    {autoNew === false ? 'Turned off for all titles (Settings → Downloads)' : 'As update checks find them'}
+                  </span>
+                </span>
+              </label>
             {/if}
           </div>
         </details>
@@ -708,6 +734,28 @@
   .menu-items .btn {
     justify-content: flex-start;
     text-align: left;
+  }
+  .menu-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 4px;
+    padding: 8px 8px 4px;
+    border-top: 1px solid var(--border);
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  .menu-option input {
+    margin: 2px 0 0;
+  }
+  .menu-option.off {
+    cursor: default;
+    opacity: 0.7;
+  }
+  .option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
   .danger {
     color: var(--danger);

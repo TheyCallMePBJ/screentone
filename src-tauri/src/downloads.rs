@@ -101,7 +101,8 @@ impl Downloads {
 
 /// Queues chapters a chapter-list refresh found to be new, when new
 /// chapters are downloaded automatically and the title is in the library
-/// (itself, or as another source of a series that is).
+/// (itself, or as another source of a series that is), unless that's
+/// turned off for the title.
 pub fn queue_new(state: &AppState, source: &str, manga: &str, added: &[Chapter]) {
     if added.is_empty() || !state.downloads.auto_new.load(Ordering::Relaxed) {
         return;
@@ -109,7 +110,18 @@ pub fn queue_new(state: &AppState, source: &str, manga: &str, added: &[Chapter])
     let ids: Vec<String> = added.iter().map(|c| c.id.clone()).collect();
     let lib = &state.library;
     let queued = lib.entry(source, manga).and_then(|e| match e {
-        Some(e) if e.in_library => lib.queue_downloads(source, manga, &ids),
+        Some(e) if e.in_library => {
+            if crate::library::downloads_new_chapters(state, source, manga) {
+                lib.queue_downloads(source, manga, &ids)
+            } else {
+                tracing::debug!(
+                    source,
+                    manga,
+                    "not downloading new chapters: turned off for this title"
+                );
+                Ok(0)
+            }
+        }
         _ => Ok(0),
     });
     match queued {

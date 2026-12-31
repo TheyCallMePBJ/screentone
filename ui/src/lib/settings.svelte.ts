@@ -20,6 +20,9 @@ export interface Settings {
   stripWidth: number;
   /** Gap between strip pages in pixels. */
   stripGap: number;
+  /** New chapters are downloaded automatically (when that's on in Settings;
+   *  src-tauri/src/library.rs reads this too). */
+  downloadNew: boolean;
 }
 
 export const READER_KEYS = ['mode', 'direction', 'spread', 'fit', 'stripWidth', 'stripGap'] as const;
@@ -32,6 +35,7 @@ const builtin: Settings = {
   fit: 'height',
   stripWidth: 900,
   stripGap: 0,
+  downloadNew: true,
 };
 
 /** Reader preferences from before settings were per title (localStorage). */

@@ -82,9 +82,9 @@ downloads go: a `downloads` folder next to your library unless you pick
 another. Each chapter is a plain folder of images
 (`<source>/<title>/<chapter>/001.jpg`, …). Two switches there (both off at
 first) download new chapters of library titles as they're found (by an
-update check or by opening the title),
-and delete a downloaded chapter once you've read it and moved on (or marked
-it read).
+update check or by opening the title), and delete a downloaded chapter once
+you've read it and moved on (or marked it read). To leave out a title you've
+stopped reading, untick **Download new chapters** in its **Download** menu.
 
 ## Goals
 

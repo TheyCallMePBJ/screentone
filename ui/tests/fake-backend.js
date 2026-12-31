@@ -372,7 +372,7 @@
       const k = key(source, m);
       if (!refresh && stored.get(k)?.length) return stored.get(k).map((x) => x.chapter);
       const list = sourceChapters();
-      if (manga.has(k)) sync(source, m, list);
+      if (manga.has(k)) queueNew(source, m, sync(source, m, list));
       return list;
     },
     pages: ({ chapter }) => {
@@ -527,7 +527,9 @@
         if (fake.failing.has(e.manga_id)) {
           failures.push({ source_id: e.source_id, manga_id: e.manga_id, title: e.title, error: 'Cloudflare challenge on https://mock.test' });
         } else {
-          added += sync(e.source_id, e.manga_id, sourceChapters()).length;
+          const found = sync(e.source_id, e.manga_id, sourceChapters());
+          queueNew(e.source_id, e.manga_id, found);
+          added += found.length;
         }
         emit('update-progress', { done: i + 1, total: titles.length, new_chapters: added });
       }
@@ -552,7 +554,7 @@
   // (opts), a chapter at a time per source; `fake.holdDownloads` stops them.
   const downloads = new Map(); // key + chapter -> Download
   const dkey = (s, m, c) => `${key(s, m)}\u0000${c}`;
-  const downloadInfo = { dir: '/data/downloads', default: true, paused: false, auto_new: false, delete_read: !!opts.deleteRead };
+  const downloadInfo = { dir: '/data/downloads', default: true, paused: false, auto_new: !!opts.autoNew, delete_read: !!opts.deleteRead };
   const pageCount = (chapter) => (chapter === 'c3' ? 8 : 30);
   const b64 = (text) => btoa(unescape(encodeURIComponent(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const titleOf = (s, m) => manga.get(key(s, m))?.title || m;
@@ -585,6 +587,15 @@
   };
   const kickDownloads = () => {
     if (!downloadTimer) downloadTimer = setTimeout(downloadTick, opts.downloadTick ?? 40);
+  };
+  // New chapters an update check or refresh found (downloads.rs queue_new):
+  // queued when that's on, the title is in the library, and the title
+  // hasn't turned it off (library.rs downloads_new_chapters).
+  const queueNew = (s, m, added) => {
+    if (!added.length || !downloadInfo.auto_new || !manga.get(key(s, m))?.in_library) return;
+    const own = titleSettings.get(key(s, m))?.downloadNew;
+    if ((own ?? defaultSettings?.downloadNew) === false) return;
+    queueDownloads(s, m, added.map((c) => c.id));
   };
   const queueDownloads = (s, m, ids) => {
     let n = 0;

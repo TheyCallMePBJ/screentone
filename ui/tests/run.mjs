@@ -1321,6 +1321,46 @@ await scenario('downloads on the title page', async () => {
   await page.close();
 });
 
+await scenario('new chapter downloads per title', async () => {
+  const page = await open('manga/Mock/m1', { setup: [['save', 'm1'], ['save', 'm2', { title: 'Another' }]], autoNew: true, holdDownloads: true });
+  await until(async () => (await text(page, '.chapters li')).length === 5);
+  const option = '.menu-items [data-setting="downloadNew"]';
+  await page.click('.menu summary');
+  await until(async () => (await page.$(option)) !== null);
+  check('library titles have the option, on by default', await page.$eval(`${option} input`, (i) => i.checked && !i.disabled));
+  await shot(page, 'download-new-option');
+  await page.click(`${option} input`);
+  const saved = await until(async () => (await calls(page, 'set_manga_settings')).at(-1));
+  check('turning it off saves it for the title', saved?.settings?.downloadNew === false && saved.manga === 'm1', JSON.stringify(saved));
+  check('the menu stays open', await page.$eval('.menu', (m) => m.open));
+
+  // An update check finds a new chapter of each title: only m2 downloads it.
+  await page.evaluate(() => (window.__fake.chapterCount = 6));
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('check_updates'));
+  const queued = await until(async () => {
+    const q = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('download_queue'));
+    return q.length ? q : null;
+  });
+  check('new chapters of a title with it off are not downloaded', JSON.stringify(queued?.map((d) => `${d.manga_id}/${d.chapter_id}`)) === '["m2/c6"]', JSON.stringify(queued));
+  await page.close();
+
+  // Off for every title in Settings: the option says so and can't be changed.
+  const off = await open('manga/Mock/m1', { setup: [['save', 'm1']] });
+  await until(async () => (await text(off, '.chapters li')).length === 5);
+  await off.click('.menu summary');
+  await until(async () => off.$eval(`${option} input`, (i) => i.disabled).catch(() => false));
+  check('with downloads of new chapters off, it points to Settings', (await text(off, `${option} .muted`))[0]?.includes('Settings → Downloads'), (await text(off, `${option} .muted`)).join());
+  await off.close();
+
+  // Not in the library: nothing is downloaded automatically, so no option.
+  const other = await open('manga/Mock/m3', { autoNew: true });
+  await until(async () => (await text(other, '.chapters li')).length === 5);
+  await other.click('.menu summary');
+  await sleep(100);
+  check('titles outside the library have no option', (await other.$(option)) === null);
+  await other.close();
+});
+
 await scenario('kept title details', async () => {
   // A slow source: the details kept last time show until it answers.
   let page = await open('manga/Mock/m1', { setup: [['save', 'm1'], ['keptDetails', 'm1', 'Kept title']], detailsDelay: 1500 });
