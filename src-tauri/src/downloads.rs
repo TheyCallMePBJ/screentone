@@ -100,9 +100,9 @@ impl Downloads {
 }
 
 /// Queues chapters a chapter-list refresh found to be new, when new
-/// chapters are downloaded automatically and the title is in the library
-/// (itself, or as another source of a series that is), unless that's
-/// turned off for the title.
+/// chapters are downloaded automatically and the title is in the library,
+/// unless that's turned off for the title. Of a series read from several
+/// sources, only the main title's new chapters are downloaded.
 pub fn queue_new(state: &AppState, source: &str, manga: &str, added: &[Chapter]) {
     if added.is_empty() || !state.downloads.auto_new.load(Ordering::Relaxed) {
         return;
@@ -111,7 +111,15 @@ pub fn queue_new(state: &AppState, source: &str, manga: &str, added: &[Chapter])
     let lib = &state.library;
     let queued = lib.entry(source, manga).and_then(|e| match e {
         Some(e) if e.in_library => {
-            if crate::library::downloads_new_chapters(state, source, manga) {
+            let main = e.sources.first().is_none_or(|m| m.is_title(source, manga));
+            if !main {
+                tracing::debug!(
+                    source,
+                    manga,
+                    "not downloading new chapters: not the series' main source"
+                );
+                Ok(0)
+            } else if crate::library::downloads_new_chapters(state, source, manga) {
                 lib.queue_downloads(source, manga, &ids)
             } else {
                 tracing::debug!(

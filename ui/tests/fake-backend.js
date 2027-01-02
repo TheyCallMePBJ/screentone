@@ -125,6 +125,12 @@
     }
     return best[1];
   };
+  // The newest chapter: the source's date, or when it was first seen if that's earlier or missing.
+  const latest = (k) => {
+    const list = stored.get(k) ?? [];
+    return list.length ? Math.max(...list.map((x) => Math.min(Date.parse(x.chapter.published) || x.first_seen, x.first_seen))) : null;
+  };
+  const newest = (dates) => (dates.some((d) => d != null) ? Math.max(...dates.filter((d) => d != null)) : null);
   const entry = (s, m) => {
     const e = manga.get(key(s, m));
     if (!e) return null;
@@ -137,8 +143,9 @@
       chapters: list.length,
       unread: unreadList.length,
       new: unreadList.filter((x) => x.is_new).length,
-      // The newest chapter: the source's date, or when it was first seen if that's earlier or missing.
-      last_update_at: list.length ? Math.max(...list.map((x) => Math.min(Date.parse(x.chapter.published) || x.first_seen, x.first_seen))) : null,
+      // A series' entry (its main title's) has the newest of any source.
+      last_update_at: mainOf(s, m) === key(s, m) ? newest(members(s, m).map((x) => latest(key(x.source_id, x.manga_id)))) : latest(key(s, m)),
+      main_update_at: latest(mainOf(s, m)),
       resume: resume(readingOf(s, m).source_id, readingOf(s, m).manga_id),
       in_library: main?.in_library ?? e.in_library,
       sources: members(s, m),
@@ -518,7 +525,8 @@
       defaultSettings = settings;
     },
     check_updates: async () => {
-      const titles = library();
+      // Every source of each library series (library.rs check_targets).
+      const titles = library().flatMap((e) => e.sources.map((x) => entry(x.source_id, x.manga_id)));
       const failures = [];
       let added = 0;
       emit('update-progress', { done: 0, total: titles.length, new_chapters: 0 });
@@ -592,7 +600,8 @@
   // queued when that's on, the title is in the library, and the title
   // hasn't turned it off (library.rs downloads_new_chapters).
   const queueNew = (s, m, added) => {
-    if (!added.length || !downloadInfo.auto_new || !manga.get(key(s, m))?.in_library) return;
+    if (!added.length || !downloadInfo.auto_new || !entry(s, m)?.in_library) return;
+    if (mainOf(s, m) !== key(s, m)) return; // only the series' main title
     const own = titleSettings.get(key(s, m))?.downloadNew;
     if ((own ?? defaultSettings?.downloadNew) === false) return;
     queueDownloads(s, m, added.map((c) => c.id));
@@ -742,6 +751,14 @@
     save(m, { title = `Manga ${m}`, chapters } = {}) {
       handlers.set_in_library({ source: 'Mock', manga: m, inLibrary: true, title, cover: `https://cdn.test/cover/${m}.png?w=300&h=450` });
       if (chapters) sync('Mock', m, chapters);
+    },
+    /** Reads Mock/`m` from another source too (`chapters` there, else the mock ones). */
+    attach(m, otherSource, otherManga, { title = `${otherManga} on ${otherSource}`, chapters } = {}) {
+      if (chapters) {
+        remember(otherSource, otherManga, title, '');
+        sync(otherSource, otherManga, chapters);
+      }
+      handlers.attach_source({ source: 'Mock', manga: m, otherSource, otherManga, title, cover: '' });
     },
     progress(m, chapter, page, pages, rereading = false) {
       handlers.save_progress({ source: 'Mock', manga: m, chapter, page, pages, rereading });

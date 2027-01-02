@@ -1122,6 +1122,54 @@ await scenario('sorting by latest update', async () => {
   await page.close();
 });
 
+await scenario('latest update from the main source only', async () => {
+  const dated = (id, date) => [{ id, name: 'Chapter 1', number: 1, volume: null, group: null, language: null, published: date, sorting_index: null }];
+  // "Series": old on its main source, newer on another it's read from.
+  const setup = [
+    ['save', 'm1', { title: 'Series', chapters: dated('x1', '2025-01-01T00:00:00.000Z') }],
+    ['attach', 'm1', 'Other', 'o1', { chapters: dated('o1', '2026-12-01T00:00:00.000Z') }],
+    ['save', 'm2', { title: 'Middle', chapters: dated('x2', '2026-06-01T00:00:00.000Z') }],
+  ];
+  const page = await open('', { setup, otherSources: ['Other'] });
+  const order = async () => (await text(page, '.grid .cover .title')).join();
+  await until(async () => (await text(page, '.grid .cover .title')).length === 2);
+  await page.select('.toolbar select', 'updated');
+  await until(async () => (await order()) === 'Series,Middle');
+  check('by default, any source counts', (await order()) === 'Series,Middle', await order());
+
+  const settings = await open('settings', { setup, otherSources: ['Other'] });
+  const box = '[data-setting="otherSourcesSort"] input';
+  await until(async () => (await settings.$(box)) !== null);
+  check('Settings has it, on at first', await settings.$eval(box, (i) => i.checked));
+  await settings.click(box);
+  await settings.$eval('[data-section="library"]', (el) => el.scrollIntoView());
+  await shot(settings, 'settings-library-sources');
+
+  await page.reload();
+  await until(async () => (await text(page, '.grid .cover .title')).length === 2);
+  check('off: only the main source counts', (await order()) === 'Middle,Series', await order());
+  // Leave the defaults for later tests.
+  await settings.click(box);
+  await page.select('.toolbar select', 'read');
+  await sleep(100);
+  await settings.close();
+  await page.close();
+});
+
+await scenario('new chapters of other sources are not downloaded', async () => {
+  const page = await open('', { setup: [['save', 'm1'], ['attach', 'm1', 'Other', 'o1']], otherSources: ['Other'], autoNew: true, holdDownloads: true });
+  await sleep(200);
+  // A check finds a new chapter on both sources of the series.
+  await page.evaluate(() => (window.__fake.chapterCount = 6));
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('check_updates'));
+  const queue = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('download_queue'));
+  await until(async () => (await queue()).length);
+  await sleep(300); // the check has looked at both sources
+  const queued = (await queue()).map((d) => `${d.source_id}/${d.chapter_id}`);
+  check('only the main source downloads it', JSON.stringify(queued) === '["Mock/c6"]', queued.join());
+  await page.close();
+});
+
 await scenario('unread first', async () => {
   // Sorted by title: Alpha (caught up), Beta, Gamma.
   const setup = [

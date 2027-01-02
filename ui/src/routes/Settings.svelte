@@ -4,12 +4,13 @@
   import CategoryManager from '../components/CategoryManager.svelte';
   import DownloadsPanel from '../components/DownloadsPanel.svelte';
   import { formatBytes } from '../lib/format';
-  import { setUnreadFirst, unreadFirst } from '../lib/libraryprefs';
+  import { setSortByMainSource, setUnreadFirst, sortByMainSource, unreadFirst } from '../lib/libraryprefs';
   import { api, errorMessage, type AppInfo } from '../lib/api';
   import { appUpdate, autoCheck, checkForAppUpdate, installAppUpdate, setAutoCheck } from '../lib/appupdate.svelte';
 
   let checkAtStart = $state(autoCheck());
   let unreadOnTop = $state(unreadFirst());
+  let otherSourcesCount = $state(!sortByMainSource());
   import { defaults, setDefault, type Settings } from '../lib/settings.svelte';
   import Spinner from '../components/Spinner.svelte';
 
@@ -153,6 +154,13 @@
           <span class="muted small">Titles with unread chapters are listed above caught-up ones, each in the library's sort order.</span>
         </span>
         <input type="checkbox" bind:checked={unreadOnTop} onchange={() => setUnreadFirst(unreadOnTop)} />
+      </label>
+      <label class="setting" data-setting="otherSourcesSort">
+        <span class="path">
+          <span>Other sources count for Latest update</span>
+          <span class="muted small">A series read from several sources sorts by the newest chapter of any of them. Off: only its main source's.</span>
+        </span>
+        <input type="checkbox" bind:checked={otherSourcesCount} onchange={() => setSortByMainSource(!otherSourcesCount)} />
       </label>
     </div>
   </section>

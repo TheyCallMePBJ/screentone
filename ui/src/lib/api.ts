@@ -208,6 +208,8 @@ export interface LibraryEntry {
   last_checked_at: number | null;
   check_error: string | null;
   last_update_at: number | null;
+  /** `last_update_at` of the series' main title alone. */
+  main_update_at: number | null;
   chapters: number;
   unread: number;
   new: number;

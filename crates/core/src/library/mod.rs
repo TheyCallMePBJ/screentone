@@ -79,6 +79,10 @@ pub struct LibraryEntry {
     /// When the newest chapter came out (ms), for sorting: the source's date,
     /// or when screentone first saw the chapter if that's earlier or missing.
     pub last_update_at: Option<i64>,
+    /// `last_update_at` of the series' main title alone (the same as
+    /// `last_update_at` for a title read from one source), for sorting by
+    /// the main source only.
+    pub main_update_at: Option<i64>,
     pub chapters: u32,
     pub unread: u32,
     /// Unread chapters found by update checks.
@@ -315,6 +319,7 @@ impl Library {
         {
             e.in_library = m.in_library;
             e.added_at = m.added_at;
+            e.main_update_at = m.last_update_at;
         }
         e.sources = groups::members(&db, source, manga)?;
         e.reading = groups::reading_member(&db, &e.sources)?;
@@ -661,6 +666,7 @@ fn query_entries(
             unread: r.get(10)?,
             new: r.get(11)?,
             last_update_at: r.get(12)?,
+            main_update_at: r.get(12)?,
             resume: None,
             sources: Vec::new(),
             reading: SourceRef::new("", ""),

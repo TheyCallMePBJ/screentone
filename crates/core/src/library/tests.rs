@@ -694,6 +694,39 @@ fn rereading_a_chapter_continues_from_it() {
 }
 
 #[test]
+fn a_series_knows_its_main_titles_own_latest_update() {
+    let dated = |id: &str, n: f64, date: &str| Chapter {
+        published: Some(date.into()),
+        ..ch(id, n)
+    };
+    let l = lib();
+    l.remember("A", "a", "On A", "").unwrap();
+    l.remember("B", "b", "On B", "").unwrap();
+    l.sync_chapters("A", "a", &[dated("A1", 1.0, "2025-06-01T00:00:00.000Z")])
+        .unwrap();
+    l.sync_chapters("B", "b", &[dated("B1", 1.0, "2026-01-01T00:00:00.000Z")])
+        .unwrap();
+    l.set_in_library("A", "a", true).unwrap();
+    l.add_source("A", "a", "B", "b").unwrap();
+    let (june, jan) = (1_748_736_000_000, 1_767_225_600_000);
+
+    // The series has B's newer chapter; its main title (A) alone doesn't.
+    let e = &l.library().unwrap()[0];
+    assert_eq!(
+        (e.last_update_at, e.main_update_at),
+        (Some(jan), Some(june))
+    );
+    // The other source's page says the same of its series' main title.
+    let b = l.entry("B", "b").unwrap().unwrap();
+    assert_eq!(b.main_update_at, Some(june));
+
+    // With B as the main title, B's date is the main one.
+    l.set_main_source("B", "b").unwrap();
+    let e = &l.library().unwrap()[0];
+    assert_eq!((e.last_update_at, e.main_update_at), (Some(jan), Some(jan)));
+}
+
+#[test]
 fn latest_update_is_the_newest_chapter() {
     let dated = |id: &str, n: f64, date: Option<&str>| Chapter {
         published: date.map(Into::into),

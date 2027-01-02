@@ -85,6 +85,8 @@ first) download new chapters of library titles as they're found (by an
 update check or by opening the title), and delete a downloaded chapter once
 you've read it and moved on (or marked it read). To leave out a title you've
 stopped reading, untick **Download new chapters** in its **Download** menu.
+Of a series read from several sources, only the main source's new chapters
+are downloaded.
 
 ## Goals
 
@@ -410,7 +412,10 @@ Images are where performance is won or lost:
   across the sources, update checks cover all of them, and tracker links
   and title settings belong to the main title. The library shows counts and
   "continue" for the source read from last; the title's card opens its main
-  source, whose Continue button leads to that source.
+  source, whose Continue button leads to that source. Sorting by latest
+  update uses the newest chapter of any source, or of the main source only
+  (Settings → Library; `main_update_at`). Only the main source's new
+  chapters are downloaded automatically.
 - Installed repos and sources are listed in `sources/sources.json`, next to
   the bundles.
 - Secrets from the state manager's `keychain` (OAuth tokens) are stored
